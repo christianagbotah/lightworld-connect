@@ -33,3 +33,11 @@ Use provider-reported or RADIUS accounting for authoritative usage. Client repor
 ## Production blockers
 
 See ROADMAP and SECURITY. No supplier credentials, payment endpoints or real routers are connected in this MVP.
+
+## Development increment: customer identity
+
+- PostgreSQL version `0002_customer_identity` creates `customer_credentials`, `customer_sessions` and `auth_rate_limits` with foreign keys and a case-insensitive email uniqueness index. Existing 0001 schema remains the baseline.
+- `db/migrate.mjs` is explicitly executed with a schema gate, advisory lock and per-file transaction; no HTTP request runs migrations.
+- `/api/auth/*` and `/api/account` run in Node, use parameterized SQL, a DB-backed revocable HttpOnly session and same-origin writes. Customers remain `unverified` and have no partner or admin role.
+- The Next.js customer page lives at `/account`, while the public storefront, captive portal and admin **demo** remain strictly non-operational for telecom and payments.
+- Mobile apps will require a separately designed token/device flow; browser cookies must not be repurposed as long-lived mobile credentials.

@@ -192,3 +192,10 @@ h1 { font-size:clamp(42px,5.3vw,75px); line-height:1.07; letter-spacing:-3.4px; 
   .float-b { right:-12px; }
   .stat-grid { grid-template-columns:1fr 1fr; }
 }
+
+/* Keep account access visible on narrow phones, instead of the internal demo link. */
+@media(max-width:680px) {
+  .nav-actions .btn-outline { display:none; }
+  .nav-actions .nav-account-link { display:inline-flex; padding:10px 11px; }
+  .nav-actions > .btn-primary { display:none; }
+}

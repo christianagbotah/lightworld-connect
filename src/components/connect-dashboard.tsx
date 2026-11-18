@@ -6,7 +6,7 @@ import {
   Activity, ArrowRight, ArrowUpRight, Check, CheckCircle2,
   Clock3, Cloud, Compass, CreditCard, Globe2, MapPin,
   RadioTower, Router, ShieldCheck, Signal, Smartphone,
-  Sparkles, Wifi, X, Zap, Loader2
+  Sparkles, Wifi, X, Zap, Loader2, UserRound
 } from 'lucide-react';
 import { plans, hotspots, formatPesewas, type Plan, type Channel } from '@/lib/catalog';
 
@@ -86,6 +86,7 @@ export default function ConnectDashboard() {
             <a href="#coverage">Pilot network</a>
           </div>
           <div className="nav-actions">
+            <Link className="btn btn-outline nav-account-link" href="/account"><UserRound size={15}/> My account</Link>
             <Link className="btn btn-outline" href="/portal">Wi-Fi portal</Link>
             <Link className="btn btn-primary" href="/admin">View dashboard <ArrowUpRight size={15} /></Link>
           </div>

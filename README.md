@@ -2,7 +2,7 @@
 
 A standalone, Ghana-first **hybrid eSIM + cloud-managed Wi-Fi** platform for Lightworld Technologies Ltd.
 
-**Status:** Private development prototype. The dashboard, storefront, mock order flow and APIs are demonstrations only. No live telecom provisioning, RADIUS gateway, payment capture, regulatory authorization, or production deployment is connected.
+**Status:** Private development prototype. The storefront, captive portal, mock checkout and network dashboards are demonstrations. PostgreSQL-backed customer account registration, sign-in and profiles are implemented for isolated development only. No live telecom provisioning, RADIUS gateway, payment capture, regulatory authorization, or production deployment is connected.
 
 ## Local development
 
@@ -11,6 +11,7 @@ npm install
 npm run dev
 npm run typecheck
 npm test
+npm run build
 ```
 
 Open `http://localhost:3000`.
@@ -19,10 +20,12 @@ Open `http://localhost:3000`.
 
 - `/` — customer storefront, eSIM plans, hotspot selection and simulated checkout.
 - `/portal` — captive-portal demonstration for users without SIM/eSIM.
+- `/account` — customer registration/sign-in/profile, requires configured isolated PostgreSQL.
 - `/admin` — demo network operations centre for locations, orders and provider status.
 - `/api/catalog`, `/api/hotspots`, `/api/health` — read-only demo endpoints.
+- `/api/auth/register`, `/api/auth/login`, `/api/auth/logout`, `/api/account` — DB-backed customer identity endpoints, fail closed without DATABASE_URL.
 - `/api/demo/orders` — validation-only order simulation. **No customer charges or provisioning.**
-- `db/schema.sql` — proposed PostgreSQL production data model.
+- `db/schema.sql`, `db/migrations/` and `db/migrate.mjs` — explicit, transaction-safe PostgreSQL migrations.
 - `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, `docs/SECURITY.md` — implementation guidance and security gates.
 
 ## Product architecture
@@ -37,3 +40,20 @@ One customer identity and payment experience, **two independent entitlements**: 
 - Do not deploy the prototype publicly on the existing multi-tenant PHP VPS. Use dedicated isolated infrastructure.
 
 Copyright (c) 2026 Lightworld Technologies Ltd.
+
+## Isolated development database setup
+
+Use a dedicated PostgreSQL database and a restricted database role. Never point a development environment at an existing application database. Set `DATABASE_URL` in **untracked** `.env.local` (not committed to GitHub). The Next.js runtime reads `.env.local`; the explicit Node migration command needs `--env-file`:
+
+```bash
+ALLOW_CONNECT_DB_MIGRATE=yes node --env-file=.env.local db/migrate.mjs
+npm run dev
+```
+
+The migration script acquires a PostgreSQL advisory lock, applies each migration in a transaction, and records applied versions. Running it twice skips already-applied migrations. The explicit `ALLOW_CONNECT_DB_MIGRATE=yes` confirmation prevents accidental schema changes. Set `APP_ORIGIN` to the precise HTTPS origin **before any production-like testing**; production-mode mutation endpoints fail closed if it is absent.
+
+Registration is email/password only for the first increment. Customer email ownership and identity are **not yet verified**, so accounts may not purchase, provision telecom service or access partner/admin operations. Sessions use a random opaque 256-bit token in an HttpOnly cookie, with only its SHA-256 digest stored in the DB. Session expiry is 7 days, and logout revokes the server-side record. Passwords are salted and hashed using Node scrypt. Authenticated profile updates and sign-in audit logs are stored transactionally.
+
+The isolated-DB rollback test is opt-in by setting `TEST_DATABASE_URL` to a known disposable database with both migrations applied. No tests touch a database by default.
+
+**Not yet built:** email verification, reset flow, partner/admin RBAC, provider-verified payments, webhook inbox/reconciliation, production monitoring, live eSIM/Wi-Fi integration or mobile binaries. The private development VPS is **not approved** as a public production host.

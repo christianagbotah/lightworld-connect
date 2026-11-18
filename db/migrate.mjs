@@ -1,0 +1,50 @@
+#!/usr/bin/env node
+// Explicit, serialized PostgreSQL migrations. Never run automatically at app startup.
+import { readFileSync } from 'node:fs';
+import pg from 'pg';
+import { fileURLToPath } from 'node:url';
+import { resolve, dirname } from 'node:path';
+
+if (process.env.ALLOW_CONNECT_DB_MIGRATE !== 'yes') {
+  console.error('Refusing to migrate: set ALLOW_CONNECT_DB_MIGRATE=yes after choosing an isolated database.');
+  process.exit(1);
+}
+if (!process.env.DATABASE_URL) {
+  console.error('DATABASE_URL is required; no database was modified.');
+  process.exit(1);
+}
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const migrations = [
+  ['0001_initial', 'db/schema.sql'],
+  ['0002_customer_identity', 'db/migrations/0002_customer_identity.sql'],
+];
+const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 1, connectionTimeoutMillis: 5000 });
+const client = await pool.connect();
+let locked = false;
+try {
+  await client.query('SELECT pg_advisory_lock(7712061118)');
+  locked = true;
+  await client.query('CREATE TABLE IF NOT EXISTS connect_schema_migrations (version TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())');
+  for (const [version, filename] of migrations) {
+    const exists = await client.query('SELECT 1 FROM connect_schema_migrations WHERE version = $1', [version]);
+    if (exists.rowCount) {
+      console.log('Already applied: ' + version);
+      continue;
+    }
+    const sql = readFileSync(resolve(root, filename), 'utf8');
+    await client.query('BEGIN');
+    try {
+      await client.query(sql);
+      await client.query('INSERT INTO connect_schema_migrations(version) VALUES ($1)', [version]);
+      await client.query('COMMIT');
+      console.log('Applied: ' + version);
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    }
+  }
+} finally {
+  if (locked) await client.query('SELECT pg_advisory_unlock(7712061118)');
+  client.release();
+  await pool.end();
+}

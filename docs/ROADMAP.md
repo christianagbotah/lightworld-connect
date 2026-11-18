@@ -8,11 +8,14 @@
 - [x] Operations portal with explicit placeholder data.
 - [x] Provider adapter interfaces.
 - [x] Initial PostgreSQL schema.
-- [ ] Automated CI and browser regression tests.
+- [x] Automated unit checks and GitHub Actions CI.
+- [ ] End-to-end browser regression tests.
 
 ## 1. Real platform foundation
-- [ ] Identity, authorization, RBAC and customer sessions.
-- [ ] Database migrations, transactions, audit and idempotency.
+- [x] Customer email registration, password hashing, account profile and revocable sessions.
+- [ ] Email ownership verification, password recovery, MFA and partner/admin RBAC.
+- [x] Explicit transactional PostgreSQL migrations; customer account session/audit transactions.
+- [ ] End-to-end order/payment idempotency, tenant row-level security and ledger reconciliation.
 - [ ] Payment sandbox initiation and signed webhook processing.
 - [ ] Partner contracts and supplier inventory mapping.
 - [ ] eSIM activation tokens stored encrypted, not returned in logs.

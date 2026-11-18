@@ -1,0 +1,27 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import pg from 'pg';
+import { randomUUID } from 'node:crypto';
+
+test('database migrations and transactional rollback (isolated TEST_DATABASE_URL only)', {
+  skip: !process.env.TEST_DATABASE_URL,
+}, async () => {
+  const pool = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL, max: 1 });
+  const email = 'rollback-' + randomUUID() + '@example.invalid';
+  try {
+    const version = await pool.query('SELECT version FROM connect_schema_migrations ORDER BY version');
+    assert.deepEqual(version.rows.map((row) => row.version), ['0001_initial', '0002_customer_identity']);
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('INSERT INTO customers (email, display_name) VALUES ($1,$2)', [email, 'Rollback Check']);
+      await client.query('ROLLBACK');
+    } finally {
+      client.release();
+    }
+    const result = await pool.query('SELECT 1 FROM customers WHERE email=$1', [email]);
+    assert.equal(result.rowCount, 0);
+  } finally {
+    await pool.end();
+  }
+});

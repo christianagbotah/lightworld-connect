@@ -23,5 +23,7 @@ export const providerStatus = [
   { name: 'eSIM supplier', status: 'not_connected', mode: 'mock only' },
   { name: 'MikroTik / FreeRADIUS', status: 'not_connected', mode: 'architecture ready' },
   { name: 'Hubtel payments', status: 'not_connected', mode: 'sandbox integration pending' },
+  { name: 'Paystack payments', status: 'not_connected', mode: 'sandbox integration pending' },
+  { name: 'Flutterwave payments', status: 'not_connected', mode: 'sandbox integration pending' },
   { name: 'Partner network backhaul', status: 'not_connected', mode: 'commercial validation pending' },
 ] as const;
