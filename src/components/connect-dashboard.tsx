@@ -1,0 +1,270 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import Link from 'next/link';
+import {
+  Activity, ArrowRight, ArrowUpRight, Check, CheckCircle2,
+  Clock3, Cloud, Compass, CreditCard, Globe2, MapPin,
+  RadioTower, Router, ShieldCheck, Signal, Smartphone,
+  Sparkles, Wifi, X, Zap, Loader2
+} from 'lucide-react';
+import { plans, hotspots, formatPesewas, type Plan, type Channel } from '@/lib/catalog';
+
+type ChannelFilter = 'all' | Channel;
+type SimulatedOrder = {
+  confirmation: string;
+  totalFormatted: string;
+  charged: boolean;
+  provisioned: boolean;
+};
+
+const durationText = (hours: number): string => {
+  if (hours === 1) return '1 hour';
+  if (hours === 24) return '24 hours';
+  if (hours % 168 === 0) return String(hours / 168) + ' week' + (hours > 168 ? 's' : '');
+  if (hours % 24 === 0) return String(hours / 24) + ' days';
+  return String(hours) + ' hours';
+};
+
+export default function ConnectDashboard() {
+  const [filter, setFilter] = useState<ChannelFilter>('all');
+  const [selected, setSelected] = useState<Plan | null>(null);
+  const [quantity, setQuantity] = useState(1);
+  const [hotspotId, setHotspotId] = useState(hotspots[0].id);
+  const [submitting, setSubmitting] = useState(false);
+  const [result, setResult] = useState<SimulatedOrder | null>(null);
+  const [error, setError] = useState('');
+  const filteredPlans = useMemo(() => plans.filter((p) => filter === 'all' || p.channel === filter), [filter]);
+
+  function openCheckout(plan: Plan) {
+    setSelected(plan);
+    setQuantity(1);
+    setHotspotId(hotspots[0].id);
+    setResult(null);
+    setError('');
+  }
+
+  async function simulatePurchase() {
+    if (!selected) return;
+    setSubmitting(true);
+    setResult(null);
+    setError('');
+    try {
+      const response = await fetch('/api/demo/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          planId: selected.id,
+          quantity,
+          ...(selected.channel === 'wifi' ? { hotspotId } : {}),
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'The demo request could not be completed.');
+      setResult(data as SimulatedOrder);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'An unexpected error occurred.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <>
+      <div className="demo-ribbon">
+        <div><Sparkles size={14} /><strong>Development preview</strong> All plans, locations and transactions below are illustrative. No live service is available.</div>
+      </div>
+      <header className="site-header">
+        <nav className="site-wrap site-nav" aria-label="Primary navigation">
+          <Link className="brand" href="/" aria-label="Lightworld Connect home">
+            <span className="brand-mark"><Signal size={22} strokeWidth={2.8} /></span>
+            <span>Lightworld <span>Connect</span></span>
+          </Link>
+          <div className="nav-links">
+            <a href="#plans">Data plans</a>
+            <a href="#how">How it works</a>
+            <a href="#coverage">Pilot network</a>
+          </div>
+          <div className="nav-actions">
+            <Link className="btn btn-outline" href="/portal">Wi-Fi portal</Link>
+            <Link className="btn btn-primary" href="/admin">View dashboard <ArrowUpRight size={15} /></Link>
+          </div>
+        </nav>
+      </header>
+      <main>
+        <section className="site-wrap hero">
+          <div>
+            <div className="eyebrow"><span style={{ width: 7, height: 7, borderRadius: 20, background: '#5fe3d3' }} /> Ghana-first connectivity platform</div>
+            <h1>Your internet.<br /><em>Your freedom.</em><br />One account.</h1>
+            <p className="hero-lead">
+              A new way to access the digital world. Discover mobile eSIM plans and connected Wi-Fi hotspots through one beautifully simple experience—designed for Ghana.
+            </p>
+            <div className="hero-buttons">
+              <a className="btn btn-primary" href="#plans">Explore demo plans <ArrowRight size={17} /></a>
+              <Link className="btn btn-outline" href="/portal"><Wifi size={16} /> Try Wi-Fi portal</Link>
+            </div>
+            <div className="hero-micro">
+              <span><ShieldCheck size={15} /> Built for transparency</span>
+              <span><Globe2 size={15} /> Designed to scale</span>
+            </div>
+          </div>
+          <div className="hero-art" aria-label="Illustration representing eSIM and Wi-Fi connectivity">
+            <div className="orb" />
+            <div className="globe-shell">
+              <div className="globe-ring">
+                <div className="globe-inner"><Globe2 size={108} strokeWidth={1.1} /></div>
+              </div>
+              <span className="globe-dot dot-one" />
+              <span className="globe-dot dot-two" />
+              <span className="globe-dot dot-three" />
+            </div>
+            <div className="float-card float-a">
+              <span className="float-icon"><Smartphone size={20}/></span>
+              <span><strong>Mobile eSIM</strong><small>No physical SIM required</small></span>
+            </div>
+            <div className="float-card float-b">
+              <span className="float-icon"><Wifi size={22}/></span>
+              <span><strong>Connected Wi-Fi</strong><small>Any Wi-Fi-ready phone</small></span>
+            </div>
+            <div className="float-card float-c">
+              <span className="float-icon"><Cloud size={19}/></span>
+              <span><strong>Cloud-managed</strong><small>One shared experience</small></span>
+            </div>
+          </div>
+        </section>
+        <section className="site-wrap section" id="plans">
+          <div className="section-heading">
+            <div>
+              <div className="kicker">Discover connectivity</div>
+              <h2>A plan for every connection.</h2>
+              <p className="section-sub">Choose a sample Wi-Fi pass or mobile eSIM package. Prices are placeholders for UX testing, not commercial offers.</p>
+            </div>
+            <div className="tabbar" role="group" aria-label="Filter demo plans">
+              {([
+                ['all', 'All plans'],
+                ['wifi', 'Wi-Fi'],
+                ['esim', 'eSIM'],
+              ] as const).map(([value, label]) =>
+                <button key={value} aria-pressed={filter === value} className={filter === value ? 'active' : ''} onClick={() => setFilter(value)}>{label}</button>
+              )}
+            </div>
+          </div>
+          <div className="plan-grid">
+            {filteredPlans.map((plan) => (
+              <article className={'plan-card' + (plan.popular ? ' featured' : '')} key={plan.id}>
+                <div className="plan-top">
+                  <span className="plan-channel">{plan.channel === 'wifi' ? <Wifi size={12} /> : <Smartphone size={12} />}{plan.badge}</span>
+                  {plan.popular ? <span className="plan-popular"><Sparkles size={11} style={{ display: 'inline' }}/> DEMO FAVORITE</span> : null}
+                </div>
+                <h3>{plan.name}</h3>
+                <p className="plan-desc">{plan.description}</p>
+                <div className="plan-price">{formatPesewas(plan.amountPesewas)} <small>/ demo pass</small></div>
+                <div className="plan-includes">
+                  <span><Activity size={14} /> {plan.quotaGb === null ? 'Timed access' : String(plan.quotaGb) + 'GB'}</span>
+                  <span><Clock3 size={14} /> {durationText(plan.durationHours)}</span>
+                </div>
+                <button className={plan.popular ? 'btn btn-primary' : 'btn btn-outline'} onClick={() => openCheckout(plan)}>
+                  Simulate purchase <ArrowRight size={15}/>
+                </button>
+              </article>
+            ))}
+          </div>
+        </section>
+        <section className="site-wrap section" id="how">
+          <div className="kicker">One connected experience</div>
+          <h2>Two ways to get online.</h2>
+          <p className="section-sub">The right connection depends on your device and where you are. The platform will orchestrate both without pretending cloud software replaces a real network.</p>
+          <div className="feature-grid">
+            <article className="feature-card">
+              <span className="feature-icon"><Smartphone size={24}/></span>
+              <h3>eSIM, without the plastic</h3>
+              <p>Compatible phones can install a digital mobile profile from an approved wholesale supplier and use data on participating carrier networks.</p>
+            </article>
+            <article className="feature-card">
+              <span className="feature-icon"><Router size={24}/></span>
+              <h3>Wi-Fi for every phone</h3>
+              <p>No eSIM? Connect to a partner hotspot, open a captive portal and use an authorized pass. Requires a nearby participating access point.</p>
+            </article>
+            <article className="feature-card">
+              <span className="feature-icon"><CreditCard size={24}/></span>
+              <h3>Simple, trusted payments</h3>
+              <p>One purchase interface for both channels, with separate entitlements, clear quotas and verified payment integrations in future releases.</p>
+            </article>
+          </div>
+        </section>
+        <section className="site-wrap section" id="coverage">
+          <div className="pilot-panel">
+            <div>
+              <div className="kicker">Network expansion</div>
+              <h2>Designed for real places, not just screens.</h2>
+              <p className="section-sub">The proposed pilot includes sample sites in Ghana. No hotspot listed here is installed, online or available to the public.</p>
+              <Link href="/admin" className="btn btn-outline" style={{ marginTop: 15 }}>Explore network operations <ArrowUpRight size={16}/></Link>
+            </div>
+            <div className="pilot-list">
+              {hotspots.map((place) => (
+                <div className="pilot-row" key={place.id}>
+                  <div className="location-icon"><MapPin size={18}/></div>
+                  <div><div className="pilot-name">{place.name}</div><div className="pilot-loc">{place.district} Region, Ghana</div></div>
+                  <span className="pilot-state">Proposed</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+        <section className="site-wrap section">
+          <div className="cta">
+            <div>
+              <div className="kicker">Connect differently</div>
+              <h2>One platform. More possibilities.</h2>
+              <p>Wi-Fi partner onboarding, independent eSIM providers and reliable usage accounting—designed to work together.</p>
+            </div>
+            <Link className="btn btn-primary" href="/portal">Preview the Wi-Fi experience <ArrowRight size={16}/></Link>
+          </div>
+        </section>
+      </main>
+      <footer className="site-wrap site-footer">
+        <span>© 2026 Lightworld Technologies Ltd. · Lightworld Connect</span>
+        <span>Development prototype · Not a telecom service or live bundle offer</span>
+      </footer>
+
+      {selected ? (
+        <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target) setSelected(null); }}>
+          <div className="modal-card" role="dialog" aria-modal="true" aria-labelledby="checkout-title">
+            <div className="modal-header">
+              <div><div className="kicker">Demo checkout</div><h2 id="checkout-title" style={{ fontSize: 26, letterSpacing: '-.8px', marginBottom: 3 }}>{selected.name}</h2><p style={{ fontSize: 12, color: '#9bb0c1', margin: 0 }}>No money will be collected or data activated.</p></div>
+              <button className="icon-button" aria-label="Close dialog" onClick={() => setSelected(null)}><X size={19}/></button>
+            </div>
+            <div className="modal-row">
+              <span>Quantity</span>
+              <div className="stepper">
+                <button aria-label="Decrease quantity" disabled={quantity === 1} onClick={() => setQuantity((v) => Math.max(1, v - 1))}>−</button>
+                <span>{quantity}</span>
+                <button aria-label="Increase quantity" disabled={quantity === 5} onClick={() => setQuantity((v) => Math.min(5, v + 1))}>+</button>
+              </div>
+            </div>
+            {selected.channel === 'wifi' ? (
+              <div style={{ margin: '21px 0' }}>
+                <label className="field-label" htmlFor="sim-hotspot">Illustrative hotspot</label>
+                <select id="sim-hotspot" className="field-select" value={hotspotId} onChange={(e) => setHotspotId(e.target.value)}>
+                  {hotspots.map((h) => <option value={h.id} key={h.id}>{h.name}</option>)}
+                </select>
+              </div>
+            ) : (
+              <div className="portal-demo">An eSIM-compatible device and a real wholesale supplier will be required for production activation.</div>
+            )}
+            <div className="modal-row" style={{ paddingTop: 19, borderTop: '1px solid #345064' }}>
+              <span style={{ color: '#aebfcf' }}>Illustrative total</span>
+              <strong style={{ fontSize: 27 }}>{formatPesewas(selected.amountPesewas * quantity)}</strong>
+            </div>
+            <button className="btn btn-primary btn-full" disabled={submitting} onClick={simulatePurchase}>
+              {submitting ? <Loader2 size={16} className="animate-spin"/> : <Zap size={16}/>}
+              {submitting ? 'Running simulation…' : 'Run safe checkout simulation'}
+            </button>
+            {result ? <div className="alert" role="status"><strong><CheckCircle2 size={15} style={{ display: 'inline', verticalAlign: 'middle' }} /> {result.confirmation}</strong>Quote: {result.totalFormatted}. No real payment occurred. No eSIM or Wi-Fi access has been provisioned.</div> : null}
+            {error ? <div className="alert" style={{ borderColor: '#aa5b5b', background: '#47202a', color: '#ffd0d0' }} role="alert">{error}</div> : null}
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+}
