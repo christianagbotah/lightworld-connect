@@ -84,3 +84,6 @@
 
 - [x] Development: optional immutable synthetic session cap, exact cumulative byte totals, sticky first-quota-crossing advisory and no commercial/network side effects
 - [ ] Operational: implement verified RADIUS-level quota admission, live usage accounting, stale NAS/session controls and tested disconnect/CoA on an isolated MikroTik/FreeRADIUS pilot before enabling customer service
+
+- [x] Development: atomic double-entry **synthetic test-payment** journals, immutable line items, commit-time balance/source validation, global event-id collision protection and CI-only ledger reconciliation
+- [ ] Commercial payment: contracted provider checkout, authenticated callbacks, safeguarded real financial ledger, refunds/disputes, independently reconciled merchant statements and security/compliance sign-off

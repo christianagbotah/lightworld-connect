@@ -165,3 +165,10 @@ database privilege audit.
 - Quota crossing is a **sticky internal advisory**, with an immutable first-crossing timestamp; late or duplicate messages cannot reset it. Cumulative upload/download totals and remaining allowance are computed using BigInt and serialized as decimal strings.
 - There is deliberately no network authorization, RADIUS CoA/disconnect action, customer entitlement, charge, commercial accounting record or external gateway interaction.
 - Real enforcement must additionally validate RADIUS authenticators and vendor rollover behavior, and must operate through a reviewed quota/authorization engine with explicit fail-safe handling.
+
+### Synthetic payment accounting integrity (increment 0016)
+- A confirmed internal-test callback now atomically posts a balanced two-line journal against its unique synthetic checkout and event. Neither a rejection, mismatch, final-state callback nor replay can post a test credit.
+- Database restrictions require a matched applied+confirmed source event, a confirmed checkout, exact currency and amount, unique journal per checkout/event, two permitted account lines and no update/delete to test journal/lines; a deferred constraint rejects invalid journals at COMMIT.
+- A globally scoped advisory lock protects sandbox callback event UUID idempotency across different checkouts, not only within one row lock. Same-ID mutated payloads are rejected.
+- The disposable CI-only reconciliation command checks confirmed vs journal counts, missing records, unbalanced entries and source mismatches. It does not print customer data or access shared databases.
+- This does NOT demonstrate real money custody, merchant settlements, provider callback authenticity, tax compliance or payment fraud readiness.

@@ -117,6 +117,10 @@ export async function receiveSandboxEvent(
   event: VerifiedSandboxEvent, payloadHash: string,
 ): Promise<{ decision: 'applied' | 'ignored_final' | 'rejected_mismatch'; replayed: boolean; status: SandboxIntent['status'] }> {
   return await withTransaction(async (db) => {
+    // An event UUID is globally unique across intents. Two callbacks can
+    // arrive for different intents simultaneously, so per-intent locks
+    // alone cannot prevent conflicting use of the same global event ID.
+    await db.query('SELECT pg_advisory_xact_lock(77120616, hashtext($1::text))',[event.eventId]);
     const duplicate = await db.query<{ payload_hash: string; decision: 'applied' | 'ignored_final' | 'rejected_mismatch'; status: SandboxIntent['status'] }>(
       `SELECT e.payload_hash,e.decision,i.status FROM sandbox_payment_events e
        JOIN sandbox_payment_intents i ON i.id=e.intent_id WHERE e.event_id=$1`,
@@ -141,9 +145,9 @@ export async function receiveSandboxEvent(
     else if (final) decision = 'ignored_final';
     else decision = 'applied';
 
-    await db.query(
+    const recorded = await db.query<{ id: string }>(
       `INSERT INTO sandbox_payment_events(event_id,intent_id,payload_hash,result,claimed_amount_pesewas,
-       claimed_currency,provider_reference,decision) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+       claimed_currency,provider_reference,decision) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
       [event.eventId,event.intentId,payloadHash,event.result,event.amountPesewas,event.currency,event.providerReference,decision],
     );
     let status = intent.status;
@@ -153,6 +157,22 @@ export async function receiveSandboxEvent(
         'UPDATE sandbox_payment_intents SET status=$1,reference=$2,updated_at=now() WHERE id=$3',
         [status,event.providerReference,intent.id],
       );
+      if (event.result === 'confirmed') {
+        // Accounting entries and the simulated confirmation commit atomically.
+        // No real merchant cash, order or entitlement can be touched here.
+        const journal = await db.query<{id:string}>(
+          `INSERT INTO sandbox_test_ledger_journals
+           (intent_id,sandbox_event_id,amount_pesewas,currency)
+           VALUES ($1,$2,$3,$4) RETURNING id`,
+          [intent.id,recorded.rows[0].id,intent.amount_pesewas,intent.currency],
+        );
+        await db.query(
+          `INSERT INTO sandbox_test_ledger_entries(journal_id,account_code,side,amount_pesewas)
+           VALUES ($1,'test_clearing','debit',$2),
+                  ($1,'test_customer_credit','credit',$2)`,
+          [journal.rows[0].id,intent.amount_pesewas],
+        );
+      }
     }
     await db.query(
       "INSERT INTO audit_events(actor_id,action,entity_type,entity_id,metadata) VALUES ($1,'sandbox.webhook.receive','sandbox_payment_intent',$2,$3::jsonb)",

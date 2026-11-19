@@ -151,6 +151,31 @@ test('loopback signed sandbox payment lifecycle denies spoofing, double credits 
     assert.equal(duplicate.status,200);
     assert.equal(duplicate.body.replayed,true);
 
+    const balanced = await pool.query(
+      `SELECT j.id,j.amount_pesewas,j.currency,
+        count(e.id)::int AS lines,
+        sum(e.amount_pesewas) FILTER(WHERE e.side='debit') AS debit,
+        sum(e.amount_pesewas) FILTER(WHERE e.side='credit') AS credit
+        FROM sandbox_test_ledger_journals j
+        JOIN sandbox_test_ledger_entries e ON e.journal_id=j.id
+        WHERE j.intent_id=$1 GROUP BY j.id`,[intentId],
+    );
+    assert.equal(balanced.rowCount,1);
+    assert.equal(balanced.rows[0].lines,2);
+    assert.equal(balanced.rows[0].amount_pesewas,'2400');
+    assert.equal(balanced.rows[0].debit,'2400');
+    assert.equal(balanced.rows[0].credit,'2400');
+    assert.equal(balanced.rows[0].currency,'GHS');
+    const journalId=balanced.rows[0].id;
+    // The test journal is strictly append-only for non-privileged operations.
+    await assert.rejects(pool.query(
+      'UPDATE sandbox_test_ledger_entries SET amount_pesewas=1 WHERE journal_id=$1',
+      [journalId],
+    ),error=>error.code==='55000');
+    await assert.rejects(pool.query(
+      'DELETE FROM sandbox_test_ledger_journals WHERE id=$1',[journalId],
+    ),error=>error.code==='55000');
+
     const contradiction = await callback({
       ...event, eventId: randomUUID(), result: 'rejected',
       providerReference: 'test_'+randomUUID().replaceAll('-',''),
@@ -174,6 +199,62 @@ test('loopback signed sandbox payment lifecycle denies spoofing, double credits 
     assert.equal(webhookCount.rows[0].count,0);
     assert.equal(sandboxEvents.rows.length,3);
     assert.deepEqual(sandboxEvents.rows.map(e=>e.decision).sort(),['applied','ignored_final','rejected_mismatch']);
+
+    // A distinct checkout rejected by the signed simulator must not create
+    // any fake credit or balanced journal, even after a later contradictory event.
+    const secondIntentResponse=await request('/api/account/sandbox-checkouts',{
+      method:'POST',cookie:a.cookie,payload:{
+        quoteId:secondQuote.body.quote.id,idempotencyKey:randomUUID(),
+      },
+    });
+    assert.equal(secondIntentResponse.status,201,JSON.stringify(secondIntentResponse.body));
+    const rejectedIntentId=secondIntentResponse.body.intent.id;
+    const rejectedEvent={
+      ...event,eventId:randomUUID(),intentId:rejectedIntentId,
+      result:'rejected',amountPesewas:3500,providerReference:'test_'+randomUUID().replaceAll('-',''),
+    };
+    assert.equal(secondIntentResponse.body.intent.amountPesewas,3500);
+    const rejection=await callback(rejectedEvent);
+    assert.equal(rejection.status,200,JSON.stringify(rejection.body));
+    assert.equal(rejection.body.decision,'applied');
+    assert.equal(rejection.body.status,'test_rejected');
+    const lateConfirmation=await callback({...rejectedEvent,eventId:randomUUID(),
+      result:'confirmed',providerReference:'test_'+randomUUID().replaceAll('-','')});
+    assert.equal(lateConfirmation.status,200);
+    assert.equal(lateConfirmation.body.decision,'ignored_final');
+    const reusedEvent=await callback({...event,intentId:rejectedIntentId});
+    assert.equal(reusedEvent.status,409,'Global sandbox event UUID must not be reusable across intents.');
+
+    const noRejectedJournal=await pool.query(
+      'SELECT count(*)::int AS count FROM sandbox_test_ledger_journals WHERE intent_id=$1',
+      [rejectedIntentId],
+    );
+    assert.equal(noRejectedJournal.rows[0].count,0);
+    const onlyOneJournal=await pool.query(
+      'SELECT count(*)::int AS count FROM sandbox_test_ledger_journals WHERE intent_id IN ($1,$2)',
+      [intentId,rejectedIntentId],
+    );
+    assert.equal(onlyOneJournal.rows[0].count,1);
+    const rejectedEventDb=await pool.query(
+      'SELECT id FROM sandbox_payment_events WHERE event_id=$1',[rejectedEvent.eventId],
+    );
+    assert.equal(rejectedEventDb.rowCount,1);
+    // The deferred ledger constraint must prevent an orphan or false receipt
+    // without both balanced lines AND a confirmed, applied source event.
+    const invalidJournal=await pool.connect();
+    try {
+      await invalidJournal.query('BEGIN');
+      await invalidJournal.query(
+        `INSERT INTO sandbox_test_ledger_journals
+         (intent_id,sandbox_event_id,amount_pesewas,currency)
+         VALUES ($1,$2,3500,'GHS')`,
+        [rejectedIntentId,rejectedEventDb.rows[0].id],
+      );
+      await assert.rejects(invalidJournal.query('COMMIT'),e=>e.code==='23514');
+    } finally {
+      await invalidJournal.query('ROLLBACK').catch(()=>{});
+      invalidJournal.release();
+    }
   } finally {
     await pool.end();
   }
