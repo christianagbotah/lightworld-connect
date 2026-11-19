@@ -200,3 +200,9 @@ database privilege audit.
 - Synthetic compensating reversals require a strictly positive, safe-integer pesewa amount matching the immutable source journal; zero-value reversal events are rejected before database mutation.
 
 - Synthetic reversal audit reasons reject Unicode line and paragraph separators as well as invisible controls, preventing multi-line audit presentation ambiguity.
+
+### Signed decoded RADIUS accounting fixtures (non-operational preview)
+- No network packet listener exists in this increment. This is a signed **loopback-only JSON fixture** endpoint, guarded by the dedicated test lab secret, demo mode, explicit enablement, strict input size and HMAC replay window.
+- The normalizer accepts only explicitly listed decoded RADIUS fields and refuses invalid session/NAS identifiers, malformed 32-bit counters, unsupported status types and nonzero Start counters. BigInt maintains precise byte totals across counter rollover/gigawords and explicitly flags overflow beyond the current DB and lab model.
+- Neither the HMAC test key nor an untrusted NAS-Identifier is real router authentication. The response explicitly labels the NAS unverified, the session unauthorized, and all information preview-only. It has no SQL or billing mutation and no access to provider credentials.
+- Production prerequisites: authenticated RADIUS Accounting-Request from a registered NAS, RADIUS packet authenticator and message security, retry handling, isolated gateway network, authoritative session/entitlement correlation, 64-bit rollover and quota controls, tested Disconnect/CoA and negative abuse tests using an actual MikroTik device and FreeRADIUS.

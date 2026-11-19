@@ -122,3 +122,7 @@ A separate loopback-signed internal endpoint accepts a full, exact-amount revers
 ## Increment 0019 — account-visible but tenant-bound test reversal
 
 A narrowly granted SECURITY DEFINER read routine joins immutable synthetic reversal records to their original test journal and customer checkout, returning a single reversal timestamp only for the active session's customer. The account GET handler renders `testReversed` and `testReversedAt` without exposing journal lines, test event payloads or any commercial payment data. The UI explicitly labels this as a fictional reversal, while preserving the original final confirmed test payment state.
+
+## Decoded RADIUS attribute normalization (lab preview, no actual NAS connection)
+
+A pure parser converts unsigned RADIUS `Acct-Input/Output-Octets` and `Acct-Input/Output-Gigawords` into exact decimal string totals using `bigint`, maps accounting status codes into Start/Interim/Stop, and flags values unsafe for current JS-number or signed-PostgreSQL accounting. A separate, explicitly enabled signed loopback JSON endpoint exposes only that pure preview, with 8 KiB body limits, fresh HMAC and a strict allowlist. It does not decode or authenticate RADIUS UDP packets, trust a supplied NAS identity, create an event ID, generate an event sequence or touch SQL; real protocol transport and replay-safe accounting correlation remain an independent engineering/security milestone.

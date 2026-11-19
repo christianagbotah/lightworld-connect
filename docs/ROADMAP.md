@@ -95,3 +95,6 @@
 
 - [x] Development: customer-visible full-amount **test reversal** state with session-bound database lookup, no direct accounting-table access for restricted readers and separate-login/HTTP regression coverage
 - [ ] Production: real payment-provider refund status, detailed disputes and partial reversals, idempotent merchant settlement callbacks, reconciled ledgers and compliant customer communications
+
+- [x] Development: signed loopback-only decoded RADIUS accounting preview, exact unsigned 32-bit Octets+Gigawords normalization, Start/Interim/Stop validation and overflow-safe decimal counters, without SQL or network side effects
+- [ ] Hardware lab: configure isolated MikroTik and FreeRADIUS, verify real packet authenticators/retransmissions, map registered NAS to real gateway and entitlement, test gigaword wrap with real sessions, authorize/disconnect with proof of quota enforcement

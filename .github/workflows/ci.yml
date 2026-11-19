@@ -111,5 +111,5 @@ jobs:
             cat /tmp/lwc-next-smoke.log
             exit 1
           fi
-          SMOKE_BASE_URL=http://127.0.0.1:3100 node --test tests/http.smoke.test.mjs tests/email-security.smoke.test.mjs tests/demo-quotes.smoke.test.mjs tests/console.smoke.test.mjs tests/sessions.smoke.test.mjs tests/sandbox-payments.smoke.test.mjs tests/lab-wifi-accounting.smoke.test.mjs
+          SMOKE_BASE_URL=http://127.0.0.1:3100 node --test tests/http.smoke.test.mjs tests/email-security.smoke.test.mjs tests/demo-quotes.smoke.test.mjs tests/console.smoke.test.mjs tests/sessions.smoke.test.mjs tests/sandbox-payments.smoke.test.mjs tests/lab-wifi-accounting.smoke.test.mjs tests/radius-accounting-preview.smoke.test.mjs
           node scripts/reconcile-sandbox-test-ledger.mjs
