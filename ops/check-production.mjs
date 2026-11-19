@@ -38,6 +38,19 @@ check('separate_tenant_reader_login', Boolean(readerDatabase && database
   && decodeURIComponent(readerDatabase.username) === env.LWC_TENANT_READER_ROLE
   && env.LWC_TENANT_READER_DATABASE_URL !== env.DATABASE_URL),
   'Dedicated non-owner database reader credentials must be separate from the main connection.');
+const profileWriterDatabase = (() => {
+  try { return new URL(env.LWC_PROFILE_WRITER_DATABASE_URL || ''); } catch { return null; }
+})();
+check('separate_profile_writer_login', Boolean(profileWriterDatabase && database && readerDatabase
+  && ['postgres:','postgresql:'].includes(profileWriterDatabase.protocol)
+  && profileWriterDatabase.hostname === database.hostname
+  && profileWriterDatabase.pathname === database.pathname
+  && profileWriterDatabase.username && profileWriterDatabase.password
+  && profileWriterDatabase.username !== database.username
+  && profileWriterDatabase.username !== readerDatabase.username
+  && env.LWC_PROFILE_WRITER_ROLE
+  && decodeURIComponent(profileWriterDatabase.username) === env.LWC_PROFILE_WRITER_ROLE),
+  'A separate, low-privilege profile writer login must execute the authenticated profile-update routine.');
 check('mfa_secret_key', keyBytes.length === 32 && keyBytes.some((byte) => byte !== 0),
   'Set a unique, managed 256-bit MFA encryption key (never use the publicly known CI test key).');
 check('smtp_delivery', env.SMTP_ENABLED === 'yes' && Boolean(env.SMTP_HOST && env.SMTP_PORT

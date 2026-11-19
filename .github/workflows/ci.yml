@@ -51,6 +51,9 @@ jobs:
       LWC_TENANT_READER_ROLE: lwc_ci_partner_reader
       LWC_TENANT_READER_DATABASE_URL: postgresql://lwc_ci_partner_reader:ci_reader_demo_test_password_2026_34928@127.0.0.1:5432/lightworld_connect_ci
       LWC_CI_READER_PASSWORD: ci_reader_demo_test_password_2026_34928
+      LWC_PROFILE_WRITER_ROLE: lwc_ci_profile_writer
+      LWC_PROFILE_WRITER_DATABASE_URL: postgresql://lwc_ci_profile_writer:ci_profile_writer_test_password_2026_54829@127.0.0.1:5432/lightworld_connect_ci
+      LWC_CI_PROFILE_WRITER_PASSWORD: ci_profile_writer_test_password_2026_54829
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -65,6 +68,11 @@ jobs:
           CI: 'true'
           LWC_ALLOW_CI_TENANT_ROLE: 'yes'
         run: node scripts/provision-ci-tenant-reader.mjs
+      - name: Provision disposable CI profile writer
+        env:
+          CI: 'true'
+          LWC_ALLOW_CI_PROFILE_WRITER: 'yes'
+        run: node scripts/provision-ci-profile-writer.mjs
       - name: Verify unit and database transactions
         run: npm test
       - name: Build account routes in production mode

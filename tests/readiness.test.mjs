@@ -24,6 +24,7 @@ test('production readiness refuses mock providers, missing approvals and CI-key 
   assert.ok(report.blocked > 5);
   assert.ok(report.checks.some(c => c.id === 'tenant_database_rls' && !c.passed));
   assert.ok(report.checks.some(c => c.id === 'separate_tenant_reader_login' && !c.passed));
+  assert.ok(report.checks.some(c => c.id === 'separate_profile_writer_login' && !c.passed));
   assert.ok(report.checks.some(c => c.id === 'mfa_secret_key' && !c.passed));
   assert.ok(report.checks.some(c => c.id.startsWith('provider:') && !c.passed));
   assert.ok(!result.stdout.includes('super-private'));

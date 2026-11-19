@@ -69,3 +69,6 @@
 
 - [x] Development: independent PostgreSQL LOGIN pool for restricted tenant reads, with CI login-escalation/read/write-denial tests and production fail-closed behavior for missing reader credentials
 - [ ] Production: split authentication/writes, operational service accounts and migrations into independently managed least-privilege DB identities, then remove public runtime access to all schema ownership/DDL
+
+- [x] Development: separate least-privilege PostgreSQL profile-writer login with session-verified SECURITY DEFINER update-and-audit procedure; direct DML prohibited
+- [ ] Production: segregate remaining identity/auth, partner management, payment webhooks, reconciliation and maintenance writes from schema-owner database credentials

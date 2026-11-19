@@ -85,3 +85,8 @@ Migration `0008_sandbox_payments` creates isolated, immutable quote-derived test
 ## Development increment 0012 — physically separated reader login
 
 Dedicated `LWC_TENANT_READER_DATABASE_URL` uses a standalone PostgreSQL connection pool with a least-privilege LOGIN, bounded connections and statement timeout. Restricted SELECTs never need table-owner credentials. The requested session is cryptographically random, stored only as a digest and resolved inside PostgreSQL by the SECURITY DEFINER identity function. A short read-only transaction and runtime privilege assertions prevent accidental privilege broadening. The default owner pool still serves authentication and write APIs pending a broader runtime role separation project.
+
+## Development increment 0013 — least-privilege profile write RPC
+- The account PATCH path uses a dedicated PostgreSQL LOGIN whose only capability is to invoke a session-bound SECURITY DEFINER stored routine that updates a customer's display name and creates the audit record atomically.
+- The API still performs standard same-origin/session and display-name validation. The database independently validates the opaque session digest, current expiry/revocation, and input length/control characters to avoid relying only on application checks.
+- An insecure/missing dedicated profile-writer connection fails closed under NODE_ENV=production; development can use the legacy pool until the full writer migration is complete.

@@ -5,6 +5,7 @@ import { emailRateBucket, normalizeEmail, validateDisplayName, validatePassword,
 import { hashPassword, verifyPassword, spendPasswordWork } from './password';
 import { SESSION_COOKIE, SESSION_SECONDS } from './http-security';
 import { verifyLoginSecondFactor } from './mfa-service';
+import { updateProfileThroughRestrictedWriter } from './profile-writer';
 
 export type CustomerAccount = {
   id: string;
@@ -113,8 +114,16 @@ export async function revokeSession(tokenHash: string): Promise<void> {
   await getDatabase().query('UPDATE customer_sessions SET revoked_at=now() WHERE token_hash=$1 AND revoked_at IS NULL', [tokenHash]);
 }
 
-export async function updateCustomerProfile(id: string, value: unknown): Promise<CustomerAccount> {
+export async function updateCustomerProfile(id: string, value: unknown, sessionHash: string): Promise<CustomerAccount> {
   const displayName = validateDisplayName(value);
+  if (process.env.LWC_PROFILE_WRITER_DATABASE_URL) {
+    const row = await updateProfileThroughRestrictedWriter(sessionHash,displayName);
+    if (row.id !== id) throw new Error('Profile writer returned the wrong customer identity.');
+    return publicAccount(row);
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new InputError('Secure profile updates are not configured on this server.', 503);
+  }
   return await withTransaction(async (db) => {
     const result = await db.query<AccountRow>(
       'UPDATE customers SET display_name=$1, updated_at=now() WHERE id=$2 RETURNING id,email,display_name,identity_status,email_verified_at,(SELECT enabled_at FROM customer_mfa WHERE customer_id=customers.id) AS mfa_enabled_at',

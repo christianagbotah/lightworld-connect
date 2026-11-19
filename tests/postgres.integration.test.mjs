@@ -10,7 +10,7 @@ test('database migrations and transactional rollback (isolated TEST_DATABASE_URL
   const email = 'rollback-' + randomUUID() + '@example.invalid';
   try {
     const version = await pool.query('SELECT version FROM connect_schema_migrations ORDER BY version');
-    assert.deepEqual(version.rows.map((row) => row.version), ['0001_initial', '0002_customer_identity', '0003_account_security', '0004_demo_customer_quotes', '0005_partner_access', '0006_mfa', '0007_session_controls', '0008_sandbox_payments', '0009_partner_rls', '0010_customer_rls', '0011_session_bound_rls']);
+    assert.deepEqual(version.rows.map((row) => row.version), ['0001_initial', '0002_customer_identity', '0003_account_security', '0004_demo_customer_quotes', '0005_partner_access', '0006_mfa', '0007_session_controls', '0008_sandbox_payments', '0009_partner_rls', '0010_customer_rls', '0011_session_bound_rls', '0012_profile_writer']);
     const client = await pool.connect();
     try {
       await client.query('BEGIN');

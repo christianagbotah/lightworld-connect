@@ -106,3 +106,10 @@ This repository is an **unconnected demo**. It is not permitted to accept real c
 - CI tests live network-login permissions, absence of credential/session table grants, role escalation denial and failure of database writes. It also exercises the browser account and console flows using this independent reader login.
 - Fallback `SET ROLE` is an explicitly non-production development compatibility path only. The production-readiness gate rejects missing reader credentials.
 - **Important:** default application read/write database connections are still privileged; production must use separate, least-privilege authentication and writer roles and must not share the schema migration owner with the public web runtime.
+
+### Scoped session-bound profile updates (increment 0013)
+- A separate non-owner PostgreSQL writer can EXECUTE only `lwc_update_customer_display_name`, a fixed-search-path SECURITY DEFINER procedure that verifies an active session before updating one customer's permitted name fields and appending an audit row.
+- The writer has no direct customer SELECT/UPDATE or customer-session SELECT grants. The application verifies its login and privileges before invoking the function.
+- In production-mode processes, a missing dedicated writer blocks profile updates instead of silently using the development table-owner connection.
+- CI tests forged and revoked sessions, immutable non-name fields, audit persistence, role elevation denial and direct table privilege denial, alongside the real account-edit route.
+- **Still not a production RLS finish:** credentials/email/auth/MFA/organization mutations and operator jobs use the old development pool. Each remaining SQL surface requires an independent least-privilege review.

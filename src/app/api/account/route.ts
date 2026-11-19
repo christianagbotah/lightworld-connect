@@ -24,7 +24,7 @@ export async function PATCH(request: Request) {
     const current = await currentCustomer();
     if (!current) return NextResponse.json({ error: 'Sign in to update your account.' }, { status: 401, headers: { 'Cache-Control': 'no-store' } });
     const input = await readLimitedJson(request);
-    const account = await updateCustomerProfile(current.account.id, input.displayName);
+    const account = await updateCustomerProfile(current.account.id, input.displayName, current.tokenHash);
     return NextResponse.json({ account }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     return NextResponse.json({ error: error instanceof InputError ? error.message : 'Unable to update profile.' }, {
