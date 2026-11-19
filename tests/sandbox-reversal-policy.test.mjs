@@ -18,6 +18,8 @@ test('synthetic reversal validates source, exact money and auditable reason',()=
     {reason:'too short'},{reason:' reason with an outer space '},
     {reason:'Valid test text\nwith a control'},{reason:'Valid test text\u202ehidden bidi'},
     {reason:'Valid test text\u200bhidden zero-width'},
+    {reason:'Valid test text\u2028hidden line separator'},
+    {reason:'Valid test text\u2029hidden paragraph separator'},
   ]){
     assert.throws(()=>validateSandboxReversal({...expected,...change}));
   }
