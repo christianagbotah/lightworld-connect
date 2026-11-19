@@ -64,6 +64,9 @@ jobs:
       - name: Exercise account, email, quotes and role permissions on loopback
         env:
           APP_ORIGIN: http://127.0.0.1:3100
+          PAYMENT_SANDBOX_ENABLED: 'yes'
+          PAYMENT_SANDBOX_LOOPBACK_ONLY: 'yes'
+          PAYMENT_SANDBOX_SIGNING_KEY: 'ci_internal_sandbox_test_signing_key_not_for_prod_2026'
           MFA_ENCRYPTION_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' # CI-only test key, never use in production
           SMTP_ENABLED: 'yes'
           SMTP_HOST: 127.0.0.1
@@ -89,4 +92,4 @@ jobs:
             cat /tmp/lwc-next-smoke.log
             exit 1
           fi
-          SMOKE_BASE_URL=http://127.0.0.1:3100 node --test tests/http.smoke.test.mjs tests/email-security.smoke.test.mjs tests/demo-quotes.smoke.test.mjs tests/console.smoke.test.mjs tests/sessions.smoke.test.mjs
+          SMOKE_BASE_URL=http://127.0.0.1:3100 node --test tests/http.smoke.test.mjs tests/email-security.smoke.test.mjs tests/demo-quotes.smoke.test.mjs tests/console.smoke.test.mjs tests/sessions.smoke.test.mjs tests/sandbox-payments.smoke.test.mjs

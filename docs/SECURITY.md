@@ -71,3 +71,10 @@ This repository is an **unconnected demo**. It is not permitted to accept real c
 - A currently authenticated customer can revoke only their own session IDs, all others or all sessions. Revocation is transactional, audited and guarded by a fresh sign-in and same-origin request. Sign-in automatically limits outstanding sessions to 20.
 - Next.js attaches security response headers: no-sniff, denied framing, no-referrer, conservative CSP directives and strict transport security for configured HTTPS origins. Nonce-based CSP remains a production task.
 - The `ops/check-production.mjs` gate intentionally returns BLOCKED while any provider is unconnected, DB RLS and ledger are missing, or commercial, regulatory and security approvals are unavailable. Never infer that a green CI workflow grants deployment authorization.
+
+### Payment test safety (increment 0008)
+- The internal `sandbox_payment_intents` table is DB-constrained to `provider='internal_test'`, `external_payment=false` and `provisioned=false`. No production orders, supplier operations, settlement or network entitlements are created.
+- Creation requires verified-email customer authentication, same-origin enforcement, per-customer idempotency, server-calculated quote amounts, at most one test intent per quote and hourly creation limits.
+- Incoming test callbacks are denied unless all explicit sandbox flags are configured for a canonical loopback-only origin and a separate secret. Signature verification uses constant-time HMAC-SHA256 comparisons over exact raw JSON bytes and a fresh timestamp.
+- The event inbox records each event ID once. Reused IDs with different raw payloads are rejected, amount/currency mismatches are quarantined without changing state and contradictory events after a final test state cannot mutate it.
+- Production Hubtel/Paystack/Flutterwave callbacks are **not** supported by this custom signed test protocol; provider contracts, official webhook authenticity requirements, secondary verification, ledger/reconciliation, refund and duplicate settlement controls remain launch blockers.

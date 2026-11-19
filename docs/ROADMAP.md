@@ -52,3 +52,6 @@
 
 ## 6. Proposals and scaled rollout
 - [ ] Prepare regulatory and wholesale proposals **after** product demo is built, as directed by project owner.
+
+- [x] Internal loopback-only signed test-payment lifecycle, immutable quote snapshots, idempotent event inbox and rejected-mismatch protection (no real provider or payment)
+- [ ] Genuine contracted gateway sandboxes, provider-specific signed webhook verification, immutable accounting ledger, refunds and independent reconciliation with merchant balances

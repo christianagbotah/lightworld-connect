@@ -16,6 +16,11 @@ type DemoQuote = {
   id: string; planLabel: string; channel: 'wifi' | 'esim'; quantity: number;
   totalFormatted: string; status: 'simulated_only'; createdAt: string; paid: false; provisioned: false;
 };
+type SandboxCheckout = {
+  id: string; quoteId: string; amountPesewas: number; currency: 'GHS';
+  status: 'awaiting_test_confirmation' | 'test_confirmed' | 'test_rejected';
+  reference: string | null; realPayment: false; entitlementIssued: false;
+};
 type AccountResponse = {
   account?: Account | null;
   error?: string;
@@ -28,6 +33,9 @@ export default function AccountPage() {
   const verificationAttempted = useRef(false);
   const [account, setAccount] = useState<Account | null>(null);
   const [quotes, setQuotes] = useState<DemoQuote[]>([]);
+  const [sandboxCheckouts, setSandboxCheckouts] = useState<SandboxCheckout[]>([]);
+  const [sandboxEnabled, setSandboxEnabled] = useState(false);
+  const [sandboxSaving, setSandboxSaving] = useState<string | null>(null);
   const [sessions, setSessions] = useState<AccountSession[]>([]);
   const [sessionBusy, setSessionBusy] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -62,6 +70,7 @@ export default function AccountPage() {
         setAccount(null);
         setQuotes([]);
         setSessions([]);
+        setSandboxCheckouts([]);
         return;
       }
       if (!response.ok) throw new Error('The account service could not be reached.');
@@ -70,6 +79,7 @@ export default function AccountPage() {
         setAccount(data.account);
         setProfileName(data.account.displayName);
         setQuotes([]);
+        setSandboxCheckouts([]);
         try {
           const statusResponse = await fetch('/api/auth/mfa/status', { cache: 'no-store' });
           if (statusResponse.ok) {
@@ -84,6 +94,16 @@ export default function AccountPage() {
             setSessions(Array.isArray(payload.sessions) ? payload.sessions : []);
           }
         } catch { /* Active sessions can be refreshed separately. */ }
+        try {
+          const sandboxResponse = await fetch('/api/account/sandbox-checkouts', { cache: 'no-store' });
+          setSandboxEnabled(sandboxResponse.ok);
+          if (sandboxResponse.ok) {
+            const result = await sandboxResponse.json() as { checkouts?: SandboxCheckout[] };
+            setSandboxCheckouts(result.checkouts ?? []);
+          }
+        } catch {
+          setSandboxEnabled(false);
+        }
         try {
           const quoteResponse = await fetch('/api/account/quotes', { cache: 'no-store' });
           if (quoteResponse.ok) {
@@ -317,6 +337,32 @@ export default function AccountPage() {
       setError(cause instanceof Error ? cause.message : 'Unable to manage sessions.');
     } finally {
       setSessionBusy(false);
+    }
+  }
+
+  async function saveSandboxCheckout(quoteId: string) {
+    setSandboxSaving(quoteId);
+    setError('');
+    setMessage('');
+    try {
+      const response = await fetch('/api/account/sandbox-checkouts', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ quoteId, idempotencyKey: crypto.randomUUID() }),
+      });
+      const result = await response.json() as { error?: string; intent?: SandboxCheckout };
+      if (!response.ok || !result.intent) {
+        throw new Error(result.error || 'Unable to open internal sandbox checkout.');
+      }
+      const list = await fetch('/api/account/sandbox-checkouts', { cache: 'no-store' });
+      if (list.ok) {
+        const updated = await list.json() as { checkouts?: SandboxCheckout[] };
+        setSandboxCheckouts(updated.checkouts ?? []);
+      }
+      setMessage('Internal test checkout saved. This is NOT a charge, payment confirmation or data activation.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Sandbox checkout could not be saved.');
+    } finally {
+      setSandboxSaving(null);
     }
   }
 
@@ -594,7 +640,21 @@ export default function AccountPage() {
                       <div className="account-quote-item" key={quote.id}>
                         <div><strong>{quote.planLabel} × {quote.quantity}</strong>
                           <small>{quote.channel === 'wifi' ? 'Wi-Fi' : 'eSIM'} · {new Date(quote.createdAt).toLocaleDateString('en-GH')}</small></div>
-                        <div className="account-quote-value"><strong>{quote.totalFormatted}</strong><small>Simulation only</small></div>
+                        <div className="account-quote-value">
+                          <strong>{quote.totalFormatted}</strong>
+                          <small>Simulation only</small>
+                          {sandboxCheckouts.find((item) => item.quoteId === quote.id) ? (
+                            <small>
+                              {sandboxCheckouts.find((item) => item.quoteId === quote.id)?.status.replaceAll('_', ' ')}
+                            </small>
+                          ) : sandboxEnabled && account.emailVerified ? (
+                            <button className="account-inline-action" type="button"
+                              disabled={sandboxSaving !== null}
+                              onClick={() => { void saveSandboxCheckout(quote.id); }}>
+                              {sandboxSaving === quote.id ? 'Saving…' : 'Internal checkout test'}
+                            </button>
+                          ) : null}
+                        </div>
                       </div>
                     ))}
                   </div>

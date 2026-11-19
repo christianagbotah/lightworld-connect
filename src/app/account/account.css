@@ -84,3 +84,6 @@
 .account-session-actions { display:flex; flex-wrap:wrap; gap:10px; margin:15px 0; }
 .account-danger { color:#ffd5da; border-color:#9c6a79; background:#462a36; }
 .account-danger:hover { border-color:#e4a7b3; background:#5a3042; }
+
+.account-quote-value .account-inline-action { white-space:normal; padding:7px 9px; text-align:center; margin-top:3px; font-size:10px; }
+.account-quote-value small { display:block; text-transform:capitalize; }

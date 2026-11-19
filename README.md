@@ -98,3 +98,21 @@ Migration `0007_session_controls` adds a non-secret public identifier to each se
 Run `npm run readiness` on a planned deployment environment to enumerate failing launch gates. The script is deliberately **read-only and fails with a nonzero exit code** until live provider implementations, finance reconciliation, tenant RLS, compliance, infrastructure and independent security checks are actually complete. It reports status but never secrets. Passing a Next.js build or GitHub CI is not the same as production release approval.
 
 Basic response-hardening headers now deny iframe embedding, sniffing, and object plugins; prevent referrer leakage and restrict sensitive browser permissions. Full nonce-based script CSP still requires dedicated per-request testing and is not claimed implemented.
+
+### Signed internal payment webhook simulator (increment 0008)
+
+This is an **isolated loopback-only test harness**, NOT a real Hubtel, Paystack or Flutterwave adapter. Migration `0008_sandbox_payments` creates `sandbox_payment_intents` and `sandbox_payment_events`, deliberately separate from commercial `orders`, `payment_events`, `entitlements` and settlement ledgers. No real gateway, currency transfer, refund or network activation takes place.
+
+Enable it **only in a disposable development environment** with all of:
+```dotenv
+APP_ORIGIN=http://127.0.0.1:3100
+NEXT_PUBLIC_DEMO_MODE=true
+PAYMENT_SANDBOX_ENABLED=yes
+PAYMENT_SANDBOX_LOOPBACK_ONLY=yes
+PAYMENT_SANDBOX_SIGNING_KEY=<unique locally generated secret of at least 32 characters>
+```
+The app denies all sandbox requests if any of these gates fail, if the canonical application origin is non-loopback, or if the webhook is unsigned. An email-verified signed-in customer can start a simulated checkout from a saved demo quote using `POST /api/account/sandbox-checkouts` with `{ "quoteId": "<UUID>", "idempotencyKey": "<16-120 alphanumeric/dash/underscore>" }`; the quote's server-stored amount/currency is used, and a quote gets at most one checkout. `GET /api/account/sandbox-checkouts` lists only the current customer's test records.
+
+An internal test driver can send `POST /api/internal/sandbox-payments/webhook` with a raw JSON object containing `eventId`, `intentId`, `result` (`confirmed` or `rejected`), `amountPesewas`, `currency` and `providerReference`. It must include `x-lwc-sandbox-timestamp` (Unix seconds) and `x-lwc-sandbox-signature` (lowercase hexadecimal HMAC-SHA256 of `timestamp + '.' + exact_raw_json` using the local signing key). The receiver limits requests to 8 KiB, requires a timestamp within five minutes, stores each event ID once, rejects conflicting replays, quarantines mismatched amounts/currencies and ignores contradictory notifications once the test state is final.
+
+Even a valid `confirmed` event produces only `test_confirmed`; it **never** sets a commercial order to paid or creates an entitlement. Signed API callbacks from actual providers are **not** compatible with this custom test signature and must be implemented only from each provider's current official sandbox specification. Further required work: provider-specific verified callbacks, persisted immutable order ledger, merchant reconciliation, refunds and settlement, independent sandbox certification and provider contracts.
