@@ -98,3 +98,6 @@
 
 - [x] Development: signed loopback-only decoded RADIUS accounting preview, exact unsigned 32-bit Octets+Gigawords normalization, Start/Interim/Stop validation and overflow-safe decimal counters, without SQL or network side effects
 - [ ] Hardware lab: configure isolated MikroTik and FreeRADIUS, verify real packet authenticators/retransmissions, map registered NAS to real gateway and entitlement, test gigaword wrap with real sessions, authorize/disconnect with proof of quota enforcement
+
+- [x] Offline engineering: deterministic RFC 2866 Accounting-Request binary packet verifier, authenticator and safe TLV-length/duplicate checks, exact RFC 2869 usage conversion, fixed-vector and tampering regression tests (no network listener)
+- [ ] Real hardware acceptance: mutually trusted and authenticated NAS transport, full RouterOS attribute dictionary and FreeRADIUS deployment, configured test MikroTik device, robust retransmission and replay correlation, accounting vs. entitlement verification, quota enforcement and CoA/Disconnect laboratory proof
