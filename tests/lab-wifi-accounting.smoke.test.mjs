@@ -79,6 +79,66 @@ test('signed internal Wi-Fi lab accounting is durable, monotonic and non-commerc
       [secondGateway]);
     assert.equal(foreignSession.rows[0].count,0);
 
+    // A second proposed gateway runs a capped synthetic session, entirely
+    // separate from commercial entitlements and the uncapped first session.
+    const quotaStart={...event(1,'start',0,0),gatewayId:secondGateway,
+      sessionKey:'quota-'+randomUUID().slice(0,10),quotaBytes:3000};
+    const quotaEvent=(sequence,kind,inputOctets,outputOctets)=>({
+      ...quotaStart,eventId:randomUUID(),sequence,kind,inputOctets,outputOctets,
+      quotaBytes:undefined,
+    });
+    const quotaStarted=await post(quotaStart);
+    assert.equal(quotaStarted.status,200,JSON.stringify(quotaStarted));
+    assert.equal(quotaStarted.data.session.quotaBytes,3000);
+    assert.equal(quotaStarted.data.session.totalOctets,'0');
+    assert.equal(quotaStarted.data.session.remainingOctets,'3000');
+    assert.equal(quotaStarted.data.session.quotaReached,false);
+    const quotaReplay=await post(quotaStart);
+    assert.equal(quotaReplay.data.replayed,true);
+    assert.equal(quotaReplay.data.session.quotaBytes,3000);
+    const invalidQuotaOnInterim=await post({
+      ...quotaEvent(2,'interim',1000,1000),quotaBytes:4000,
+    });
+    assert.equal(invalidQuotaOnInterim.status,400);
+    const partialQuota=await post(quotaEvent(2,'interim',1000,1000));
+    assert.equal(partialQuota.data.session.totalOctets,'2000');
+    assert.equal(partialQuota.data.session.remainingOctets,'1000');
+    assert.equal(partialQuota.data.session.quotaReached,false);
+    const reachQuota=await post(quotaEvent(3,'interim',1400,1600));
+    assert.equal(reachQuota.data.decision,'applied');
+    assert.equal(reachQuota.data.session.totalOctets,'3000');
+    assert.equal(reachQuota.data.session.remainingOctets,'0');
+    assert.equal(reachQuota.data.session.quotaReached,true);
+    const staleQuota=await post(quotaEvent(2,'interim',900,900));
+    assert.equal(staleQuota.data.decision,'ignored_old');
+    assert.equal(staleQuota.data.session.quotaBytes,3000);
+    assert.equal(staleQuota.data.session.quotaReached,true);
+    const cappedStop=await post(quotaEvent(4,'stop',1800,2000));
+    assert.equal(cappedStop.data.session.state,'stopped');
+    assert.equal(cappedStop.data.session.totalOctets,'3800');
+    assert.equal(cappedStop.data.session.quotaReached,true);
+    const capPersisted=await pool.query(
+      'SELECT quota_bytes,quota_reached_at FROM lab_wifi_accounting_sessions WHERE gateway_id=$1',
+      [secondGateway],
+    );
+    assert.equal(capPersisted.rows[0].quota_bytes,'3000');
+    assert.ok(capPersisted.rows[0].quota_reached_at);
+
+    // The sum can exceed JS safe integers even though each counter does not.
+    // Quota math and response totals must remain exact decimal strings.
+    const maxSafe=Number.MAX_SAFE_INTEGER;
+    const hugeStart={...quotaStart,eventId:randomUUID(),
+      sessionKey:'large-'+randomUUID().slice(0,10),quotaBytes:maxSafe};
+    assert.equal((await post(hugeStart)).status,200);
+    const hugeUsage=await post({...hugeStart,eventId:randomUUID(),
+      kind:'interim',sequence:2,quotaBytes:undefined,
+      inputOctets:maxSafe-2,outputOctets:100});
+    assert.equal(hugeUsage.status,200,JSON.stringify(hugeUsage.data));
+    assert.equal(hugeUsage.data.session.totalOctets,
+      (BigInt(maxSafe-2)+100n).toString());
+    assert.equal(hugeUsage.data.session.remainingOctets,'0');
+    assert.equal(hugeUsage.data.session.quotaReached,true);
+
     const interim=event(2,'interim',1000,2000);
     const progress=await post(interim);
     assert.equal(progress.status,200);

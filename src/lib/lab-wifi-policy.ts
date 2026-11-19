@@ -9,10 +9,15 @@ export type LabWifiAccountingEvent = {
   kind: 'start' | 'interim' | 'stop';
   inputOctets: number;
   outputOctets: number;
+  quotaBytes?: number; // Optional at the first synthetic START only.
 };
 export type LabWifiSnapshot = {
   sequence: number; state: 'active' | 'stopped';
   inputOctets: number; outputOctets: number;
+  quotaBytes?: number | null;
+  quotaReached?: boolean;
+  totalOctets?: string;
+  remainingOctets?: string | null;
 };
 export type LabWifiDecision =
   'applied' | 'ignored_old' | 'ignored_final' | 'rejected_counter' | 'invalid_transition';
@@ -38,11 +43,18 @@ export function validateLabWifiEvent(input: Record<string,unknown>): LabWifiAcco
       throw new InputError('Accounting counters must be nonnegative safe integers.');
     }
   }
+  if (input.quotaBytes !== undefined && (
+    input.kind !== 'start' || typeof input.quotaBytes !== 'number'
+    || !Number.isSafeInteger(input.quotaBytes) || input.quotaBytes < 1
+  )) {
+    throw new InputError('A positive safe-integer lab quota is permitted only on start events.');
+  }
   return {
     eventId: input.eventId, gatewayId: input.gatewayId,
     sessionKey: input.sessionKey, sequence: input.sequence as number,
     kind: input.kind,
     inputOctets: input.inputOctets as number, outputOctets: input.outputOctets as number,
+    ...(input.quotaBytes !== undefined ? { quotaBytes: input.quotaBytes as number } : {}),
   };
 }
 

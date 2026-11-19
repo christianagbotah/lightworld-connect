@@ -29,6 +29,7 @@ const migrations = [
   ['0012_profile_writer', 'db/migrations/0012_profile_writer.sql'],
   ['0013_pilot_site_reviews', 'db/migrations/0013_pilot_site_reviews.sql'],
   ['0014_lab_wifi_accounting', 'db/migrations/0014_lab_wifi_accounting.sql'],
+  ['0015_lab_wifi_quotas', 'db/migrations/0015_lab_wifi_quotas.sql'],
 ];
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 1, connectionTimeoutMillis: 5000 });
 const client = await pool.connect();

@@ -102,3 +102,6 @@ Protected partner/site controllers create only `sites.approval_status='pending'`
 
 ## Increment 0014 — isolated Wi-Fi accounting simulator
 Synthetic signed start/interim/stop events use a separate `lab_wifi_accounting_events` event inbox and `lab_wifi_accounting_sessions` cumulative materialized state. An event ID/sha256 digest supports idempotent retry and conflict detection; a gateway-level lock serializes updates. Monotonic sequence/counters, terminal stop and reviewed-site/proposed-gateway requirements are checked before mutation. A caller gets a `testOnly` response; there is no link to commercial `wifi_sessions`, customer purchases or provider accounting and no network authorization. This is a preparatory algorithmic milestone, **not real RADIUS compatibility**.
+
+## Increment 0015 — quota-advisory simulator
+An optional immutable `quota_bytes` is captured at an accepted synthetic START. Each later valid event compares cumulative input+output against that threshold and atomically persists the first threshold-crossing timestamp. The response reports exact decimal-string totals and remaining allowance. Events with old sequences, regressing counters or a terminal session do not change the cap or crossing state. This remains independent of the commercial entitlement and real network control planes.

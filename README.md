@@ -203,3 +203,11 @@ row lock alone cannot serialize.
   `row_security=on`, no sensitive table ownership or inherited owner membership,
   and no direct DML grants across customer, finance, Wi-Fi and audit tables.
   CI checks the restricted login against real PostgreSQL permissions.
+
+### Advisory Wi-Fi laboratory quota threshold (migration 0015)
+
+Synthetic accounting `start` events may optionally include a positive safe-integer `quotaBytes`. The server freezes that quota at the first accepted session start; subsequent `interim` and `stop` events cannot change it. The quota is written only to isolated `lab_wifi_accounting_sessions` and its signed test event history, and is **not a purchased customer entitlement**.
+
+The lab response now includes a decimal-string `totalOctets`, decimal-string or null `remainingOctets`, `quotaBytes` and sticky `quotaReached`. Totals use exact integer arithmetic (BigInt), even when upload plus download exceeds JavaScript's safe-integer limit. An optional first-crossing timestamp is recorded once in PostgreSQL, after a valid cumulative report reaches the threshold. Older, duplicate, rejected, or out-of-order events cannot reduce usage or clear the crossed flag. An accounting stop may arrive after a threshold crossing and is still recorded.
+
+**This is a simulated quota alarm, NOT quota enforcement.** It does not authorize or disconnect a router, emit CoA/Disconnect-Request packets, revoke any customer session, debit an account or modify commercial Wi-Fi `entitlements`, `wifi_sessions`, `orders` or `payment_events`. It does not imply working MikroTik or FreeRADIUS integration. A production quota controller still requires a trusted NAS/session identity, protocol-accurate 64-bit counters and retransmission behavior, a licensed customer entitlement, fail-safe authorization, device disconnection and recovery.

@@ -159,3 +159,9 @@ is allowed for this role. CI verifies the owner and DML boundaries against a
 disposable non-owner login, including attempts to insert audit events and delete
 lab accounting records. This does not replace a full independent production
 database privilege audit.
+
+### Lab-only quota threshold and exact byte totals (increment 0015)
+- The first signed synthetic START may set an immutable positive, JavaScript-safe integer quota. Interim and stop packets cannot change the cap.
+- Quota crossing is a **sticky internal advisory**, with an immutable first-crossing timestamp; late or duplicate messages cannot reset it. Cumulative upload/download totals and remaining allowance are computed using BigInt and serialized as decimal strings.
+- There is deliberately no network authorization, RADIUS CoA/disconnect action, customer entitlement, charge, commercial accounting record or external gateway interaction.
+- Real enforcement must additionally validate RADIUS authenticators and vendor rollover behavior, and must operate through a reviewed quota/authorization engine with explicit fail-safe handling.

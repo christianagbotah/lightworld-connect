@@ -4,7 +4,8 @@ import { InputError } from './auth-policy';
 import { decideLabWifiEvent, type LabWifiAccountingEvent, type LabWifiSnapshot } from './lab-wifi-policy';
 
 type SessionRow = { last_sequence:number; state:'active'|'stopped';
-  input_octets:string; output_octets:string };
+  input_octets:string; output_octets:string;
+  quota_bytes:string|null; quota_reached_at:Date|null };
 type EventRow = { payload_hash:string; decision:string };
 
 export function labWifiAccountingEnabled(): boolean {
@@ -56,7 +57,7 @@ export async function recordLabWifiAccounting(
         throw new InputError('Lab event ID already belongs to a different payload.',409);
       }
       const current=await db.query<SessionRow>(
-        'SELECT last_sequence,state,input_octets,output_octets FROM lab_wifi_accounting_sessions WHERE gateway_id=$1 AND session_key=$2',
+        'SELECT last_sequence,state,input_octets,output_octets,quota_bytes,quota_reached_at FROM lab_wifi_accounting_sessions WHERE gateway_id=$1 AND session_key=$2',
         [event.gatewayId,event.sessionKey],
       );
       return {
@@ -66,31 +67,34 @@ export async function recordLabWifiAccounting(
       };
     }
     const current=await db.query<SessionRow>(
-      'SELECT last_sequence,state,input_octets,output_octets FROM lab_wifi_accounting_sessions WHERE gateway_id=$1 AND session_key=$2 FOR UPDATE',
+      'SELECT last_sequence,state,input_octets,output_octets,quota_bytes,quota_reached_at FROM lab_wifi_accounting_sessions WHERE gateway_id=$1 AND session_key=$2 FOR UPDATE',
       [event.gatewayId,event.sessionKey],
     );
     const state=current.rows[0]?snapshot(current.rows[0]):null;
     const decision=decideLabWifiEvent(state,event);
     await db.query(
       `INSERT INTO lab_wifi_accounting_events
-       (external_event_id,gateway_id,session_key,sequence,kind,input_octets,output_octets,payload_hash,decision)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+       (external_event_id,gateway_id,session_key,sequence,kind,input_octets,output_octets,payload_hash,decision,quota_bytes)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
       [event.eventId,event.gatewayId,event.sessionKey,event.sequence,event.kind,
-        event.inputOctets,event.outputOctets,hash,decision],
+        event.inputOctets,event.outputOctets,hash,decision,event.quotaBytes ?? null],
     );
     if (decision==='applied') {
       if (!state) {
         await db.query(
           `INSERT INTO lab_wifi_accounting_sessions
-           (gateway_id,session_key,last_sequence,state,input_octets,output_octets)
-           VALUES ($1,$2,$3,'active',0,0)`,
-          [event.gatewayId,event.sessionKey,event.sequence],
+           (gateway_id,session_key,last_sequence,state,input_octets,output_octets,quota_bytes)
+           VALUES ($1,$2,$3,'active',0,0,$4)`,
+          [event.gatewayId,event.sessionKey,event.sequence,event.quotaBytes ?? null],
         );
       } else {
         await db.query(
           `UPDATE lab_wifi_accounting_sessions
            SET last_sequence=$1,input_octets=$2,output_octets=$3,
            state=$4,stopped_at=CASE WHEN $4='stopped' THEN now() ELSE NULL END,
+           quota_reached_at=CASE WHEN quota_bytes IS NOT NULL AND
+             ($2::bigint + $3::bigint >= quota_bytes)
+             THEN COALESCE(quota_reached_at,now()) ELSE quota_reached_at END,
            updated_at=now()
            WHERE gateway_id=$5 AND session_key=$6`,
           [event.sequence,event.inputOctets,event.outputOctets,
@@ -99,7 +103,7 @@ export async function recordLabWifiAccounting(
       }
     }
     const result=await db.query<SessionRow>(
-      'SELECT last_sequence,state,input_octets,output_octets FROM lab_wifi_accounting_sessions WHERE gateway_id=$1 AND session_key=$2',
+      'SELECT last_sequence,state,input_octets,output_octets,quota_bytes,quota_reached_at FROM lab_wifi_accounting_sessions WHERE gateway_id=$1 AND session_key=$2',
       [event.gatewayId,event.sessionKey],
     );
     return {replayed:false,decision,session:result.rows[0]?snapshot(result.rows[0]):null,
@@ -107,6 +111,14 @@ export async function recordLabWifiAccounting(
   });
 }
 function snapshot(row:SessionRow):LabWifiSnapshot {
-  return {sequence:row.last_sequence,state:row.state,
-    inputOctets:Number(row.input_octets),outputOctets:Number(row.output_octets)};
+  const total=BigInt(row.input_octets)+BigInt(row.output_octets);
+  const quota=row.quota_bytes===null?null:BigInt(row.quota_bytes);
+  return {
+    sequence:row.last_sequence,state:row.state,
+    inputOctets:Number(row.input_octets),outputOctets:Number(row.output_octets),
+    quotaBytes:quota===null?null:Number(quota),
+    quotaReached:row.quota_reached_at!==null,
+    totalOctets:total.toString(),
+    remainingOctets:quota===null?null:(total>=quota?'0':(quota-total).toString()),
+  };
 }

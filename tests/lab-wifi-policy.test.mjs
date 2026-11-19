@@ -34,3 +34,19 @@ test('lab accounting transitions enforce start, monotonic counters and terminal 
   assert.equal(decideLabWifiEvent(stopped,{...start,sequence:3,kind:'interim',inputOctets:150,outputOctets:240}),'ignored_final');
   assert.equal(decideLabWifiEvent(stopped,{...start,sequence:1,kind:'stop'}),'ignored_old');
 });
+
+
+test('lab quota is an immutable positive safe-integer start-only allowance',()=>{
+  const start=base();
+  assert.equal(validateLabWifiEvent({...start,quotaBytes:3000}).quotaBytes,3000);
+  const omitted=validateLabWifiEvent(start);
+  assert.equal(Object.hasOwn(omitted,'quotaBytes'),false);
+  for(const cap of [0,-1,1.5,'3000',null,Number.MAX_SAFE_INTEGER+1]) {
+    assert.throws(()=>validateLabWifiEvent({...start,quotaBytes:cap}),/positive safe-integer lab quota/);
+  }
+  for(const kind of ['interim','stop']) {
+    assert.throws(()=>validateLabWifiEvent({
+      ...start,kind,sequence:2,quotaBytes:3000,
+    }),/positive safe-integer lab quota/);
+  }
+});

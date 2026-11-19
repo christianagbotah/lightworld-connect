@@ -81,3 +81,6 @@
 
 - [x] Development: loopback-only signed synthetic Wi-Fi accounting event inbox, idempotent start/interim/stop state tracking, stale/counter-regression rejection, isolated PostgreSQL tables, no billing side effects and HTTP regression tests
 - [ ] Real lab: authenticate MikroTik RADIUS Accounting-Request packets against FreeRADIUS; normalize session identities, input/output gigawords, retransmission behavior, IP/device mapping, quota and disconnect/CoA tests
+
+- [x] Development: optional immutable synthetic session cap, exact cumulative byte totals, sticky first-quota-crossing advisory and no commercial/network side effects
+- [ ] Operational: implement verified RADIUS-level quota admission, live usage accounting, stale NAS/session controls and tested disconnect/CoA on an isolated MikroTik/FreeRADIUS pilot before enabling customer service
