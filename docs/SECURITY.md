@@ -113,3 +113,10 @@ This repository is an **unconnected demo**. It is not permitted to accept real c
 - In production-mode processes, a missing dedicated writer blocks profile updates instead of silently using the development table-owner connection.
 - CI tests forged and revoked sessions, immutable non-name fields, audit persistence, role elevation denial and direct table privilege denial, alongside the real account-edit route.
 - **Still not a production RLS finish:** credentials/email/auth/MFA/organization mutations and operator jobs use the old development pool. Each remaining SQL surface requires an independent least-privilege review.
+
+### Network inventory admission (increment 0014)
+- Only platform and partner administrators may register pending pilot sites or proposed MikroTik gateways. Partner viewers receive organization-scoped read access only; role changes are rechecked inside write transactions.
+- Site/GPS and NAS labels are validated server-side with input limits. All state is fixed to pending/proposed; user-provided `approved`, `active`, VPN identities or network-credential fields are ignored.
+- PostgreSQL enforces unique NAS identifiers. Duplicate proposals return a conflict, writes audit the actor and owning organization, and bounded site/gateway counts prevent unlimited application-level submissions.
+- The restricted tenant-reader role has explicit `SELECT` grants to sites and gateways only, with existing per-session RLS. No network authentication keys are ever exposed through the new endpoints.
+- These inventory operations do not connect any router, authorize a RADIUS session, credit a payment or create customer entitlements. Real network provisioning still requires isolated hardware lab and independent security approvals.

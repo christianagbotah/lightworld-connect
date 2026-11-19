@@ -22,9 +22,19 @@ type Organization = {
   addressText: string | null; role: 'platform_admin' | PartnerRole; createdAt: string;
 };
 type Member = { customerId: string; email: string; displayName: string; role: PartnerRole; status: string };
+type PilotGateway = {
+  id: string; siteId: string; nasId: string; gatewayType: string; publicLabel: string | null;
+  status: string; createdAt: string;
+};
+type PilotSite = {
+  id: string; organizationId: string; name: string; addressText: string; region: string;
+  countryCode: string; latitude: number | null; longitude: number | null;
+  approvalStatus: string; createdAt: string; gateways: PilotGateway[];
+};
 type JsonResult = {
   error?: string; principal?: Principal; organizations?: Organization[];
   organization?: Organization; members?: Member[]; member?: Member;
+  sites?: PilotSite[]; site?: PilotSite; gateway?: PilotGateway;
 };
 
 async function getJson(url: string, options?: RequestInit): Promise<JsonResult> {
@@ -46,6 +56,14 @@ export default function OperationsConsole() {
   const [selectedId, setSelectedId] = useState('');
   const [members, setMembers] = useState<Member[]>([]);
   const [loadingMembers, setLoadingMembers] = useState(false);
+  const [pilotSites, setPilotSites] = useState<PilotSite[]>([]);
+  const [loadingPilotSites, setLoadingPilotSites] = useState(false);
+  const [savingSite, setSavingSite] = useState(false);
+  const [savingGateway, setSavingGateway] = useState(false);
+  const [siteForm, setSiteForm] = useState({
+    name: '', addressText: '', region: '', countryCode: 'GH', latitude: '', longitude: '',
+  });
+  const [gatewayForm, setGatewayForm] = useState({ siteId: '', nasId: '', publicLabel: '' });
   const [organizationForm, setOrganizationForm] = useState(initialOrganization);
   const [memberForm, setMemberForm] = useState<{ email: string; role: PartnerRole }>({
     email: '', role: 'partner_viewer',
@@ -84,6 +102,23 @@ export default function OperationsConsole() {
 
   const selected = organizations.find((organization) => organization.id === selectedId) ?? null;
   const canViewMembers = selected?.role === 'platform_admin' || selected?.role === 'partner_admin';
+  const canManagePilotSites = canViewMembers && selected?.status !== 'suspended';
+
+  const refreshPilotSites = useCallback(async (organizationId: string) => {
+    const response = await getJson('/api/console/organizations/' + encodeURIComponent(organizationId) + '/sites');
+    setPilotSites(response.sites ?? []);
+  }, []);
+
+  useEffect(() => {
+    if (!selectedId) { setPilotSites([]); return; }
+    let active = true;
+    setLoadingPilotSites(true);
+    void getJson('/api/console/organizations/' + encodeURIComponent(selectedId) + '/sites')
+      .then((response) => { if (active) setPilotSites(response.sites ?? []); })
+      .catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : 'Unable to load pilot sites.'); })
+      .finally(() => { if (active) setLoadingPilotSites(false); });
+    return () => { active = false; };
+  }, [selectedId]);
 
   useEffect(() => {
     if (!selectedId || !canViewMembers) { setMembers([]); return; }
@@ -139,6 +174,51 @@ export default function OperationsConsole() {
     } finally {
       setCreatingMember(false);
     }
+  }
+
+  async function registerPilotSite(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selected) return;
+    setSavingSite(true);
+    setError('');
+    setNotice('');
+    try {
+      const data = {
+        ...siteForm,
+        latitude: siteForm.latitude === '' ? null : Number(siteForm.latitude),
+        longitude: siteForm.longitude === '' ? null : Number(siteForm.longitude),
+      };
+      const response = await getJson('/api/console/organizations/' + encodeURIComponent(selected.id) + '/sites', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
+      });
+      await refreshPilotSites(selected.id);
+      setSiteForm({ name: '', addressText: '', region: '', countryCode: 'GH', latitude: '', longitude: '' });
+      setNotice((response.site?.name ?? 'Pilot site') + ' registered as pending. No Wi-Fi service was activated.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to register pilot site.');
+    } finally { setSavingSite(false); }
+  }
+
+  async function registerPilotGateway(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selected || !gatewayForm.siteId) return;
+    setSavingGateway(true);
+    setError('');
+    setNotice('');
+    try {
+      await getJson(
+        '/api/console/organizations/' + encodeURIComponent(selected.id) +
+        '/sites/' + encodeURIComponent(gatewayForm.siteId) + '/gateways', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ nasId: gatewayForm.nasId, publicLabel: gatewayForm.publicLabel, gatewayType:'mikrotik' }),
+        },
+      );
+      await refreshPilotSites(selected.id);
+      setGatewayForm({ siteId: gatewayForm.siteId, nasId: '', publicLabel: '' });
+      setNotice('MikroTik gateway recorded as proposed. No RADIUS credentials, VPN or network access was issued.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to propose gateway.');
+    } finally { setSavingGateway(false); }
   }
 
   async function revokeMember(member: Member) {
@@ -285,6 +365,98 @@ export default function OperationsConsole() {
                           ? <a href={selected.websiteUrl} target="_blank" rel="noopener noreferrer">{selected.websiteUrl}</a> : 'Not supplied'}</dd></div>
                         <div><dt>Address</dt><dd>{selected.addressText || 'Not supplied'}</dd></div>
                       </dl>
+                      <div className="console-section-divider"/>
+                      <h3 className="console-section-heading"><RadioTower size={17}/> Pilot sites and gateways</h3>
+                      <p className="console-pilot-note">
+                        Prepare proposed Wi-Fi locations and MikroTik devices for review.
+                        This is inventory only: no router is connected and no customer network access is enabled.
+                      </p>
+                      {loadingPilotSites ? (
+                        <p className="console-empty"><Loader2 size={15} className="animate-spin"/> Loading locations…</p>
+                      ) : (
+                        <div className="console-pilot-list">
+                          {pilotSites.length === 0 && <p className="console-empty">
+                            No pilot locations recorded for this organization.</p>}
+                          {pilotSites.map((site) => (
+                            <article className="console-pilot-site" key={site.id}>
+                              <div className="console-pilot-site-header">
+                                <div><strong>{site.name}</strong>
+                                  <small>{site.addressText} · {site.region}, {site.countryCode}</small>
+                                </div>
+                                <span className={'console-state-pill ' + site.approvalStatus}>{site.approvalStatus}</span>
+                              </div>
+                              {site.latitude !== null && site.longitude !== null && (
+                                <small>Coordinates: {site.latitude.toFixed(6)}, {site.longitude.toFixed(6)}</small>
+                              )}
+                              <div className="console-gateway-list">
+                                {site.gateways.length === 0 && <span className="console-pilot-empty">
+                                  No gateways proposed yet</span>}
+                                {site.gateways.map((gateway) => (
+                                  <div className="console-gateway" key={gateway.id}>
+                                    <Wifi size={15}/>
+                                    <div><strong>{gateway.publicLabel || gateway.nasId}</strong>
+                                      <small>NAS ID: {gateway.nasId}</small></div>
+                                    <span className={'console-state-pill ' + gateway.status}>{gateway.status}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            </article>
+                          ))}
+                        </div>
+                      )}
+                      {canManagePilotSites && (
+                        <>
+                          <form className="console-pilot-form" onSubmit={registerPilotSite}>
+                            <h4>Register a pilot site</h4>
+                            <div className="console-pilot-grid">
+                              <label>Site name<input required minLength={3} maxLength={120} value={siteForm.name}
+                                placeholder="Accra Central pilot"
+                                onChange={event => setSiteForm(old => ({...old,name:event.target.value}))}/></label>
+                              <label>Region or province<input required minLength={2} maxLength={100} value={siteForm.region}
+                                placeholder="Greater Accra"
+                                onChange={event => setSiteForm(old => ({...old,region:event.target.value}))}/></label>
+                              <label>Country code<input required minLength={2} maxLength={2} pattern="[A-Z]{2}"
+                                value={siteForm.countryCode}
+                                onChange={event => setSiteForm(old => ({...old,countryCode:event.target.value.toUpperCase()}))}/></label>
+                              <label>Street address<input required minLength={8} maxLength={500} value={siteForm.addressText}
+                                placeholder="Full location and nearby landmark"
+                                onChange={event => setSiteForm(old => ({...old,addressText:event.target.value}))}/></label>
+                              <label>Latitude (optional)<input type="number" step="any" min={-90} max={90}
+                                value={siteForm.latitude} placeholder="5.6037"
+                                onChange={event => setSiteForm(old => ({...old,latitude:event.target.value}))}/></label>
+                              <label>Longitude (optional)<input type="number" step="any" min={-180} max={180}
+                                value={siteForm.longitude} placeholder="-0.1870"
+                                onChange={event => setSiteForm(old => ({...old,longitude:event.target.value}))}/></label>
+                            </div>
+                            <button className="console-action" disabled={savingSite || !principal.recentlyAuthenticated}>
+                              {savingSite && <Loader2 size={15} className="animate-spin"/>} Register pending site
+                            </button>
+                          </form>
+                          {pilotSites.length > 0 && (
+                            <form className="console-pilot-form" onSubmit={registerPilotGateway}>
+                              <h4>Propose a MikroTik gateway</h4>
+                              <div className="console-pilot-grid">
+                                <label>Pilot site<select required value={gatewayForm.siteId}
+                                  onChange={event => setGatewayForm(old => ({...old,siteId:event.target.value}))}>
+                                  <option value="">Select a pilot site</option>
+                                  {pilotSites.filter(site => site.approvalStatus !== 'suspended').map(site => (
+                                    <option key={site.id} value={site.id}>{site.name}</option>
+                                  ))}
+                                </select></label>
+                                <label>NAS identifier<input required minLength={5} maxLength={80}
+                                  value={gatewayForm.nasId} placeholder="LWC-ACC-GW-001"
+                                  onChange={event => setGatewayForm(old => ({...old,nasId:event.target.value}))}/></label>
+                                <label>Router label (optional)<input maxLength={120}
+                                  value={gatewayForm.publicLabel} placeholder="Pilot lobby router"
+                                  onChange={event => setGatewayForm(old => ({...old,publicLabel:event.target.value}))}/></label>
+                              </div>
+                              <button className="console-action" disabled={savingGateway || !principal.recentlyAuthenticated}>
+                                {savingGateway && <Loader2 size={15} className="animate-spin"/>} Save proposed gateway
+                              </button>
+                            </form>
+                          )}
+                        </>
+                      )}
                       <div className="console-section-divider"/>
                       <h3 className="console-section-heading"><Users size={17}/> Team and permissions</h3>
                       {!canViewMembers ? (

@@ -251,6 +251,121 @@ test('console roles prevent self-escalation, cross-partner access and live activ
     assert.deepEqual(orgState.rows.map((r) => r.status), ['pending','pending']);
     const siteRows = await pool.query('SELECT count(*)::int AS value FROM sites WHERE partner_organization_id=$1', [orgOne]);
     assert.equal(siteRows.rows[0].value, 0);
+
+    // Protected Wi-Fi pilot inventory: partner viewers may only read their own
+    // organization's records; administrators may only create pending/proposed.
+    const sitesPath = (orgId) => '/api/console/organizations/' + orgId + '/sites';
+    const gatewayPath = (orgId,siteId) => sitesPath(orgId)+'/'+siteId+'/gateways';
+    const firstSiteData = {
+      name:'Accra Central Pilot '+suffix.slice(0,8),
+      addressText:'23 Independence Avenue, Accra, Ghana',
+      region:'Greater Accra',countryCode:'GH',
+      latitude:5.5571001,longitude:-0.1922001,
+      approvalStatus:'approved',status:'active',networkActivated:true,
+    };
+    assert.equal((await request(sitesPath(orgOne))).status,401);
+    assert.equal((await request(sitesPath(orgTwo),{cookie:manager.cookie})).status,403);
+    assert.equal((await request(sitesPath(orgTwo),{cookie:viewer.cookie})).status,403);
+    assert.equal((await request(sitesPath(orgOne),{
+      method:'POST',cookie:viewer.cookie,data:firstSiteData,
+    })).status,403);
+    assert.equal((await request(sitesPath(orgTwo),{
+      method:'POST',cookie:manager.cookie,data:firstSiteData,
+    })).status,403);
+    assert.equal((await request(sitesPath(orgOne),{
+      method:'POST',cookie:manager.cookie,data:firstSiteData,includeOrigin:false,
+    })).status,403);
+    assert.equal((await request(sitesPath(orgOne),{
+      method:'POST',cookie:manager.cookie,data:{...firstSiteData,latitude:91},
+    })).status,400);
+    assert.equal((await request(sitesPath(orgOne),{
+      method:'POST',cookie:manager.cookie,data:{...firstSiteData,longitude:null},
+    })).status,400);
+
+    const siteCreated = await request(sitesPath(orgOne),{
+      method:'POST',cookie:admin.cookie,data:firstSiteData,
+    });
+    assert.equal(siteCreated.status,201,JSON.stringify(siteCreated.body));
+    assert.equal(siteCreated.body.site.approvalStatus,'pending');
+    assert.equal(siteCreated.body.site.organizationId,orgOne);
+    assert.equal(siteCreated.body.site.latitude,firstSiteData.latitude);
+    assert.equal(siteCreated.body.live,false);
+    assert.equal(siteCreated.body.networkActivated,false);
+    const siteOne=siteCreated.body.site.id;
+    const anotherSite=await request(sitesPath(orgOne),{
+      method:'POST',cookie:manager.cookie,data:{
+        name:'Kumasi Proposed Pilot',addressText:'Adum New Market, Kumasi, Ghana',
+        region:'Ashanti',countryCode:'GH',
+      },
+    });
+    assert.equal(anotherSite.status,201,JSON.stringify(anotherSite.body));
+    assert.equal(anotherSite.body.site.approvalStatus,'pending');
+
+    const listViewer=await request(sitesPath(orgOne),{cookie:viewer.cookie});
+    assert.equal(listViewer.status,200,JSON.stringify(listViewer.body));
+    assert.equal(listViewer.body.sites.length,2);
+    assert.equal(listViewer.body.sites.every(s=>s.organizationId===orgOne),true);
+    assert.equal(listViewer.body.sites.every(s=>s.approvalStatus==='pending'),true);
+    assert.equal(listViewer.body.live,false);
+    const emptyOtherOrg=await request(sitesPath(orgTwo),{cookie:admin.cookie});
+    assert.equal(emptyOtherOrg.status,200);
+    assert.equal(emptyOtherOrg.body.sites.length,0);
+
+    const gatewayData={
+      nasId:'lwc-acc-'+suffix,publicLabel:'Accra pilot router',
+      gatewayType:'mikrotik',status:'active',credentialsIssued:true,
+    };
+    assert.equal((await request(gatewayPath(orgOne,siteOne),{
+      method:'POST',cookie:viewer.cookie,data:gatewayData,
+    })).status,403);
+    assert.equal((await request(gatewayPath(orgTwo,siteOne),{
+      method:'POST',cookie:manager.cookie,data:gatewayData,
+    })).status,403);
+    assert.equal((await request(gatewayPath(orgOne,randomUUID()),{
+      method:'POST',cookie:manager.cookie,data:gatewayData,
+    })).status,404);
+    assert.equal((await request(gatewayPath(orgOne,siteOne),{
+      method:'POST',cookie:manager.cookie,data:gatewayData,includeOrigin:false,
+    })).status,403);
+    assert.equal((await request(gatewayPath(orgOne,siteOne),{
+      method:'POST',cookie:manager.cookie,data:{...gatewayData,nasId:'a b'},
+    })).status,400);
+    assert.equal((await request(gatewayPath(orgOne,siteOne),{
+      method:'POST',cookie:manager.cookie,data:{...gatewayData,gatewayType:'cisco'},
+    })).status,400);
+    const gatewayCreated=await request(gatewayPath(orgOne,siteOne),{
+      method:'POST',cookie:manager.cookie,data:gatewayData,
+    });
+    assert.equal(gatewayCreated.status,201,JSON.stringify(gatewayCreated.body));
+    assert.equal(gatewayCreated.body.gateway.status,'proposed');
+    assert.equal(gatewayCreated.body.gateway.gatewayType,'mikrotik');
+    assert.equal(gatewayCreated.body.live,false);
+    assert.equal(gatewayCreated.body.networkActivated,false);
+    assert.equal(gatewayCreated.body.credentialsIssued,false);
+    assert.equal((await request(gatewayPath(orgOne,siteOne),{
+      method:'POST',cookie:admin.cookie,data:gatewayData,
+    })).status,409,'Duplicate NAS IDs must be rejected.');
+
+    const gatewayViewer=await request(sitesPath(orgOne),{cookie:viewer.cookie});
+    assert.equal(gatewayViewer.status,200,JSON.stringify(gatewayViewer.body));
+    assert.equal(gatewayViewer.body.sites.find(s=>s.id===siteOne).gateways.length,1);
+    assert.equal(gatewayViewer.body.sites.find(s=>s.id===siteOne).gateways[0].status,'proposed');
+    const siteAudit=await pool.query(
+      "SELECT count(*)::int AS count FROM audit_events WHERE organization_id=$1 AND action='console.site.propose'",
+      [orgOne],
+    );
+    const gatewayAudit=await pool.query(
+      "SELECT count(*)::int AS count FROM audit_events WHERE organization_id=$1 AND action='console.gateway.propose'",
+      [orgOne],
+    );
+    assert.equal(siteAudit.rows[0].count,2);
+    assert.equal(gatewayAudit.rows[0].count,1);
+    const realAccess=await pool.query(
+      "SELECT count(*)::int AS count FROM gateways WHERE site_id=$1 AND status<>'proposed'",
+      [siteOne],
+    );
+    assert.equal(realAccess.rows[0].count,0,'Pilot proposals must never activate real gateways.');
+
     const auditRows = await pool.query(
       "SELECT count(*)::int AS value FROM audit_events WHERE organization_id=$1 AND action IN ('console.organization.create','console.member.assign')",
       [orgOne],

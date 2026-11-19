@@ -72,3 +72,6 @@
 
 - [x] Development: separate least-privilege PostgreSQL profile-writer login with session-verified SECURITY DEFINER update-and-audit procedure; direct DML prohibited
 - [ ] Production: segregate remaining identity/auth, partner management, payment webhooks, reconciliation and maintenance writes from schema-owner database credentials
+
+- [x] Development: role-scoped pending Wi-Fi site registration, location coordinates, proposed MikroTik gateway inventory and console UI, with RLS and cross-partner HTTP tests
+- [ ] Production: verified site installation/approval, mutual-auth gateway pairing, FreeRADIUS accounting and session controls, real-time quota handling, network disconnect/recovery, pilot acceptance tests

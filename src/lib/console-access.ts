@@ -200,7 +200,7 @@ export async function listConsoleMembers(principal: ConsolePrincipal, organizati
 
 // Refresh the actor's role under database row locks. A membership revoked
 // during an in-flight request must not authorize a subsequent write.
-async function assertCurrentMemberManager(
+export async function assertCurrentMemberManager(
   db: import('pg').PoolClient, principal: ConsolePrincipal, organizationId: string,
 ): Promise<'platform_admin' | 'partner_admin'> {
   if (principal.platformAdmin) {

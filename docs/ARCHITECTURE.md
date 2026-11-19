@@ -90,3 +90,7 @@ Dedicated `LWC_TENANT_READER_DATABASE_URL` uses a standalone PostgreSQL connecti
 - The account PATCH path uses a dedicated PostgreSQL LOGIN whose only capability is to invoke a session-bound SECURITY DEFINER stored routine that updates a customer's display name and creates the audit record atomically.
 - The API still performs standard same-origin/session and display-name validation. The database independently validates the opaque session digest, current expiry/revocation, and input length/control characters to avoid relying only on application checks.
 - An insecure/missing dedicated profile-writer connection fails closed under NODE_ENV=production; development can use the legacy pool until the full writer migration is complete.
+
+## Development increment 0014 — pilot network inventory
+
+Protected partner/site controllers create only `sites.approval_status='pending'` and `gateways.status='proposed'`, with transactional role revalidation and audit. The partner reader uses the existing session-bound RLS path for listing site/gateway inventory. Proposals contain names, geography, and nonsecret NAS identifiers only; no provisioner, physical connection, payment status, VPN authentication secret or entitlements are generated.

@@ -1,0 +1,48 @@
+import { InputError } from './auth-policy.ts';
+
+function printable(value: unknown, label: string, min: number, max: number): string {
+  if (typeof value !== 'string') throw new InputError(label + ' is required.');
+  const text = value.trim().replace(/\s+/g,' ');
+  if (text.length < min || text.length > max || /[\u0000-\u001f\u007f]/.test(text)) {
+    throw new InputError(label + ' must contain ' + min + ' to ' + max + ' printable characters.');
+  }
+  return text;
+}
+
+function coordinate(value: unknown, label: string, limit: number): number | null {
+  if (value === '' || value === null || value === undefined) return null;
+  if (typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > limit) {
+    throw new InputError('Enter a valid ' + label + '.');
+  }
+  return Math.round(value * 1e7) / 1e7;
+}
+
+export function validatePilotSite(input: Record<string,unknown>) {
+  const name = printable(input.name,'Site name',3,120);
+  const addressText = printable(input.addressText,'Site address',8,500);
+  const region = printable(input.region,'Region or province',2,100);
+  const countryCode = input.countryCode === undefined || input.countryCode === ''
+    ? 'GH' : input.countryCode;
+  if (typeof countryCode !== 'string' || !/^[A-Z]{2}$/.test(countryCode)) {
+    throw new InputError('Use a two-letter uppercase country code.');
+  }
+  const latitude = coordinate(input.latitude,'latitude',90);
+  const longitude = coordinate(input.longitude,'longitude',180);
+  if ((latitude === null) !== (longitude === null)) {
+    throw new InputError('Provide both latitude and longitude, or leave both blank.');
+  }
+  return { name, addressText, region, countryCode, latitude, longitude };
+}
+
+export function validateProposedGateway(input: Record<string,unknown>) {
+  const nasId = typeof input.nasId === 'string' ? input.nasId.trim() : '';
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._:-]{4,79}$/.test(nasId)) {
+    throw new InputError('Gateway NAS ID must contain 5–80 letters, numbers, dots, dashes, underscores or colons.');
+  }
+  const publicLabel = input.publicLabel === undefined || input.publicLabel === ''
+    ? null : printable(input.publicLabel,'Gateway label',2,120);
+  if (input.gatewayType !== undefined && input.gatewayType !== 'mikrotik') {
+    throw new InputError('Only MikroTik pilot gateways are supported at this stage.');
+  }
+  return { nasId, publicLabel, gatewayType: 'mikrotik' as const };
+}
