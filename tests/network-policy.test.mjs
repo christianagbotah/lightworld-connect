@@ -22,7 +22,7 @@ test('pilot site registration validates exact location and starts pending', () =
   assert.throws(()=>validatePilotSite({...input,countryCode:'ghana'}),/country/);
   assert.throws(()=>validatePilotSite({...input,name:'\u0000bad'}),/printable/);
   assert.throws(()=>validatePilotSite({...input,latitude:'5.56'}),/latitude/);
-  for (const invisible of ['\u202e', '\u200b', '\u2066', '\u0085', '\ufeff', '\n', '\r', '\t']) {
+  for (const invisible of ['\u202e', '\u200b', '\u2066', '\u0085', '\ufeff', '\u061c', '\u180e', '\ud800', '\n', '\r', '\t']) {
     assert.throws(()=>validatePilotSite({...input,name:'Central'+invisible+'Router'}),/printable/);
     assert.throws(()=>validatePilotSite({...input,name:invisible+'Central Router'}),/printable/);
     assert.throws(()=>validatePilotSite({...input,name:'Central Router'+invisible}),/printable/);
@@ -75,7 +75,7 @@ test('site review decisions reject unsafe transitions and hidden characters', ()
   assert.throws(()=>validatePilotSiteReview({
     expectedStatus:'pending',status:'approved',note:'short',
   }),/printable/);
-  for(const control of ['\u200b','\u202e','\u2066','\n','\t','\r']) {
+  for(const control of ['\u200b','\u202e','\u2066','\u061c','\u180e','\ud800','\n','\t','\r']) {
     assert.throws(()=>validatePilotSiteReview({
       expectedStatus:'pending',status:'approved',note:reason+control,
     }),/printable/);

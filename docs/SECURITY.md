@@ -132,3 +132,7 @@ This repository is an **unconnected demo**. It is not permitted to accept real c
 - The review event history is protected by PostgreSQL SELECT-only tenant RLS through its parent site. The disposable CI tenant reader receives SELECT but no event-table writes.
 - Approving a site never changes gateway status, creates VPN or RADIUS secrets, activates networks, provisions entitlements or authorizes payments. This documented non-activation invariant is enforced by HTTP regression tests.
 - **Production blocker:** actual gateway commissioning must have independent installation verification, mutual authentication, secret rotation, hardware inventory attestation, telemetry, quota and disconnect procedures.
+
+### Network inventory Unicode hardening (increment 0016)
+- Site, address, region, gateway label and review-note validation rejects Unicode control (`Cc`), format (`Cf`) and surrogate (`Cs`) code points **before** trimming or whitespace normalization. This includes bidirectional overrides, Arabic letter mark, zero-width controls and malformed UTF-16 surrogate input.
+- Printable international letters and ordinary punctuation remain supported; NAS IDs remain deliberately ASCII-restricted for network identity interoperability. These are data-integrity checks, not a replacement for authorization, audit, or provider review.
