@@ -15,6 +15,12 @@ test('customer HTTP journey: origin protection, persistence, session lifecycle',
     throw new Error('Smoke tests are restricted to a loopback-only development server.');
   }
 
+  const securityResponse = await fetch(new URL('/api/health', origin));
+  assert.equal(securityResponse.headers.get('x-frame-options'), 'DENY');
+  assert.equal(securityResponse.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(securityResponse.headers.get('referrer-policy'), 'no-referrer');
+  assert.match(securityResponse.headers.get('content-security-policy') || '', /frame-ancestors 'none'/);
+
   const email = 'lwc-ci-' + randomUUID() + '@example.invalid';
   const password = 'Lightworld CI account passphrase 2026!';
 

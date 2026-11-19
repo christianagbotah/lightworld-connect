@@ -59,3 +59,8 @@ See ROADMAP and SECURITY. No supplier credentials, payment endpoints or real rou
 - Browser enrollment is password-confirmed and explicitly enabled by a 6-digit TOTP; subsequent logins validate the second factor inside a row-locked transaction *before* issuing a session.
 - Operations RBAC checks both the application-level role and session-level MFA confirmation. Password-only login cannot access the console when a second factor is required.
 - No hardware-backed WebAuthn/passkey flow, emergency account recovery or KMS rotation is included yet; this is a staged security improvement and not a production-completeness claim.
+
+## Development increment: session governance and launch guard
+- `0007_session_controls` provides non-secret random public session IDs for account-level management; token digests remain server-only and revocation always checks ownership.
+- Session updates use SQL transactions and audit records. The customer can revoke a single session, all other devices, or all active sessions. New sessions cap outstanding sessions at 20; stale sessions require a fresh sign-in to change security controls.
+- Production preflight fails closed while external or manual launch requirements remain unmet. No public production environment is connected by these changes.

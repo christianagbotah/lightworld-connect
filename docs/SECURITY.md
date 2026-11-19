@@ -65,3 +65,9 @@ This repository is an **unconnected demo**. It is not permitted to accept real c
 - A wrong password or second-factor code counts toward the email-based 15-minute login throttle. Account password reset does **not** disable MFA or bypass the second factor.
 - A confirmed MFA enrollment revokes other active sessions. An operator bootstrap now requires a previously email-verified and MFA-enabled customer. The public demo admin cannot grant privileges.
 - Mandatory before production: privileged role attestation and revocation, protected KMS key rotation, verified account recovery, rate limits per IP/device, security alerts, penetration tests, and tenant RLS with a restricted DB role.
+
+### Session and deployment safeguards (increment 0007)
+- Each session has an immutable random public UUID distinct from its opaque cookie and SHA-256 server token digest. Session lists return only UUID, creation/expiry and MFA-verified indicator, never token hashes.
+- A currently authenticated customer can revoke only their own session IDs, all others or all sessions. Revocation is transactional, audited and guarded by a fresh sign-in and same-origin request. Sign-in automatically limits outstanding sessions to 20.
+- Next.js attaches security response headers: no-sniff, denied framing, no-referrer, conservative CSP directives and strict transport security for configured HTTPS origins. Nonce-based CSP remains a production task.
+- The `ops/check-production.mjs` gate intentionally returns BLOCKED while any provider is unconnected, DB RLS and ledger are missing, or commercial, regulatory and security approvals are unavailable. Never infer that a green CI workflow grants deployment authorization.

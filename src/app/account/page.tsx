@@ -9,6 +9,9 @@ import {
 import './account.css';
 
 type Account = { id: string; email: string; displayName: string; identityStatus: string; emailVerified: boolean; mfaEnabled: boolean };
+type AccountSession = {
+  id: string; current: boolean; createdAt: string; expiresAt: string; mfaVerified: boolean;
+};
 type DemoQuote = {
   id: string; planLabel: string; channel: 'wifi' | 'esim'; quantity: number;
   totalFormatted: string; status: 'simulated_only'; createdAt: string; paid: false; provisioned: false;
@@ -25,6 +28,8 @@ export default function AccountPage() {
   const verificationAttempted = useRef(false);
   const [account, setAccount] = useState<Account | null>(null);
   const [quotes, setQuotes] = useState<DemoQuote[]>([]);
+  const [sessions, setSessions] = useState<AccountSession[]>([]);
+  const [sessionBusy, setSessionBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
@@ -56,6 +61,7 @@ export default function AccountPage() {
       if (response.status === 401) {
         setAccount(null);
         setQuotes([]);
+        setSessions([]);
         return;
       }
       if (!response.ok) throw new Error('The account service could not be reached.');
@@ -71,6 +77,13 @@ export default function AccountPage() {
             setMfaAvailable(Boolean(payload.mfa?.configured));
           }
         } catch { /* Account remains usable if the optional security service is down. */ }
+        try {
+          const sessionsResponse = await fetch('/api/account/sessions', { cache: 'no-store' });
+          if (sessionsResponse.ok) {
+            const payload = await sessionsResponse.json() as { sessions?: AccountSession[] };
+            setSessions(Array.isArray(payload.sessions) ? payload.sessions : []);
+          }
+        } catch { /* Active sessions can be refreshed separately. */ }
         try {
           const quoteResponse = await fetch('/api/account/quotes', { cache: 'no-store' });
           if (quoteResponse.ok) {
@@ -154,6 +167,7 @@ export default function AccountPage() {
       if (!response.ok || !data.account) throw new Error(data.error || 'Unable to complete this request.');
       setAccount(data.account);
       setQuotes([]);
+      setSessions([]);
       setProfileName(data.account.displayName);
       setPassword('');
       setSecondFactor('');
@@ -268,6 +282,41 @@ export default function AccountPage() {
       setError(cause instanceof Error ? cause.message : 'Unable to confirm setup.');
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function manageSessions(action: 'revoke' | 'revoke_others' | 'revoke_all', sessionId?: string) {
+    if (action === 'revoke_all' && !window.confirm('Sign out every device, including this one?')) return;
+    if (action === 'revoke_others' && !window.confirm('Sign out all other devices?')) return;
+    if (action === 'revoke' && !window.confirm('Revoke this session now?')) return;
+    setSessionBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      const response = await fetch('/api/account/sessions', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, ...(sessionId ? { sessionId } : {}) }),
+      });
+      const result = await response.json() as { revoked?: number; currentRevoked?: boolean; error?: string };
+      if (!response.ok) throw new Error(result.error || 'Unable to revoke sessions.');
+      if (result.currentRevoked) {
+        setAccount(null);
+        setSessions([]);
+        setQuotes([]);
+        setMode('login');
+        setMessage('Sessions revoked. Sign in again to continue.');
+      } else {
+        const refreshed = await fetch('/api/account/sessions', { cache: 'no-store' });
+        if (refreshed.ok) {
+          const list = await refreshed.json() as { sessions?: AccountSession[] };
+          setSessions(list.sessions ?? []);
+        }
+        setMessage(String(result.revoked ?? 0) + ' session(s) signed out.');
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to manage sessions.');
+    } finally {
+      setSessionBusy(false);
     }
   }
 
@@ -505,6 +554,37 @@ export default function AccountPage() {
                   </div>
                 )}
                 <div className="account-readonly"><small><strong>Identity review:</strong> {account.identityStatus}. Email confirmation does not approve regulatory identity or KYC.</small></div>
+                <div className="account-divider"/>
+                <h3 className="account-subheading"><LockKeyhole size={17}/> Active sign-ins</h3>
+                <p className="account-panel-lead">
+                  Review your currently active account sessions. Only the account owner can see or revoke these sessions.
+                </p>
+                <div className="account-session-list">
+                  {sessions.length === 0 && <p className="account-hint">No active sessions could be listed.</p>}
+                  {sessions.map((session) => (
+                    <div className="account-session-row" key={session.id}>
+                      <div>
+                        <strong>{session.current ? 'This device' : 'Another session'}</strong>
+                        <small>Signed in {new Date(session.createdAt).toLocaleString('en-GH')}</small>
+                        <small>{session.mfaVerified ? 'MFA-verified session' : 'Password session'}</small>
+                      </div>
+                      <button className="account-inline-action" type="button" disabled={sessionBusy}
+                        onClick={() => { void manageSessions('revoke', session.id); }}>
+                        Sign out
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <div className="account-session-actions">
+                  <button type="button" disabled={sessionBusy || sessions.length < 2}
+                    className="account-inline-action" onClick={() => { void manageSessions('revoke_others'); }}>
+                    Sign out other devices
+                  </button>
+                  <button type="button" disabled={sessionBusy}
+                    className="account-inline-action account-danger" onClick={() => { void manageSessions('revoke_all'); }}>
+                    Sign out all devices
+                  </button>
+                </div>
                 <div className="account-divider"/>
                 <h3 className="account-subheading">Saved demo quotes</h3>
                 <p className="account-panel-lead">These are example selections only. They are not payments, orders, SIM activations or Wi-Fi access passes.</p>

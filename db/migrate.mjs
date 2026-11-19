@@ -21,6 +21,7 @@ const migrations = [
   ['0004_demo_customer_quotes', 'db/migrations/0004_demo_customer_quotes.sql'],
   ['0005_partner_access', 'db/migrations/0005_partner_access.sql'],
   ['0006_mfa', 'db/migrations/0006_mfa.sql'],
+  ['0007_session_controls', 'db/migrations/0007_session_controls.sql'],
 ];
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 1, connectionTimeoutMillis: 5000 });
 const client = await pool.connect();

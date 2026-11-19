@@ -74,3 +74,13 @@
 .account-recovery-codes { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
 .account-recovery-codes code { background:#071a27; color:#d5fdee; border:1px solid #315769; border-radius:7px; padding:9px 6px; font-size:11px; overflow-wrap:anywhere; text-align:center; }
 @media (max-width:520px) { .account-recovery-codes { grid-template-columns:1fr; } }
+
+.account-session-list { display:grid; gap:9px; }
+.account-session-row { display:flex; align-items:center; gap:12px; justify-content:space-between; border:1px solid #35576b; border-radius:11px; padding:12px; background:#0b2130; }
+.account-session-row > div { display:grid; gap:5px; min-width:0; }
+.account-session-row strong { font-size:12px; color:#e8fff9; }
+.account-session-row small { font-size:11px; color:#a3bfcd; }
+.account-session-row .account-inline-action { margin:0; flex-shrink:0; }
+.account-session-actions { display:flex; flex-wrap:wrap; gap:10px; margin:15px 0; }
+.account-danger { color:#ffd5da; border-color:#9c6a79; background:#462a36; }
+.account-danger:hover { border-color:#e4a7b3; background:#5a3042; }

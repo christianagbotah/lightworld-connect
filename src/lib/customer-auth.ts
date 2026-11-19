@@ -30,6 +30,15 @@ async function issueSession(customerId: string, client: import('pg').PoolClient,
     "INSERT INTO customer_sessions (token_hash, customer_id, expires_at, mfa_verified_at) VALUES ($1,$2,now() + interval '7 days',$3)",
     [sha(token), customerId, mfaVerified ? new Date() : null],
   );
+  // Bound outstanding sessions. The oldest excess sessions are invalidated server-side.
+  await client.query(
+    `UPDATE customer_sessions SET revoked_at=now() WHERE token_hash IN (
+       SELECT token_hash FROM customer_sessions WHERE customer_id=$1
+         AND revoked_at IS NULL AND expires_at>now()
+       ORDER BY created_at DESC, token_hash DESC OFFSET 20
+     )`,
+    [customerId],
+  );
   return token;
 }
 
