@@ -28,3 +28,8 @@ This repository is an **unconnected demo**. It is not permitted to accept real c
 - JSON input is capped at 8192 bytes and profile edits are constrained to the authenticated user; transactional audit events are written for register/login/profile edit.
 - No administrator privileges, email verification, purchases or network entitlement can be obtained by creating a customer account.
 - Change of password, user enumeration resistance on registration, account recovery, IP/device throttles, session-device listing, MFA, retention sweeps and penetration tests are outstanding production gates.
+
+### Automated verification
+- CI validates PostgreSQL migration execution, rollback isolation, Next.js production compilation, and an HTTP registration/profile/logout/login sequence against a loopback-only local server.
+- The HTTP suite verifies that cross-origin registration, missing-Origin profile updates, unauthenticated reads, stale revoked sessions and incorrect passwords fail. It checks that cookies are HttpOnly and SameSite=Lax, and that login yields a new token.
+- `SMOKE_BASE_URL` is restricted to `127.0.0.1`/`localhost`; no CI tests initiate real payments or provision telecom networks.

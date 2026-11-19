@@ -21,3 +21,59 @@ jobs:
       - run: npm run build
         env:
           NEXT_PUBLIC_DEMO_MODE: 'true'
+
+  auth-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: lwc_ci
+          POSTGRES_PASSWORD: ci_local_only_not_production
+          POSTGRES_DB: lightworld_connect_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U lwc_ci -d lightworld_connect_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://lwc_ci:ci_local_only_not_production@127.0.0.1:5432/lightworld_connect_ci
+      TEST_DATABASE_URL: postgresql://lwc_ci:ci_local_only_not_production@127.0.0.1:5432/lightworld_connect_ci
+      APP_ORIGIN: http://127.0.0.1:3100
+      NEXT_PUBLIC_DEMO_MODE: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Apply isolated CI database migrations
+        run: ALLOW_CONNECT_DB_MIGRATE=yes npm run db:migrate
+      - name: Verify unit and database transactions
+        run: npm test
+      - name: Build account routes in production mode
+        run: npm run build
+      - name: Exercise the full HTTP customer journey on loopback
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run start -- --hostname 127.0.0.1 --port 3100 > /tmp/lwc-next-smoke.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          ready=0
+          for attempt in $(seq 1 40); do
+            if curl --fail --silent http://127.0.0.1:3100/api/health > /dev/null; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" -ne 1 ]; then
+            cat /tmp/lwc-next-smoke.log
+            exit 1
+          fi
+          SMOKE_BASE_URL=http://127.0.0.1:3100 node --test tests/http.smoke.test.mjs

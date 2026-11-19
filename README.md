@@ -54,6 +54,6 @@ The migration script acquires a PostgreSQL advisory lock, applies each migration
 
 Registration is email/password only for the first increment. Customer email ownership and identity are **not yet verified**, so accounts may not purchase, provision telecom service or access partner/admin operations. Sessions use a random opaque 256-bit token in an HttpOnly cookie, with only its SHA-256 digest stored in the DB. Session expiry is 7 days, and logout revokes the server-side record. Passwords are salted and hashed using Node scrypt. Authenticated profile updates and sign-in audit logs are stored transactionally.
 
-The isolated-DB rollback test is opt-in by setting `TEST_DATABASE_URL` to a known disposable database with both migrations applied. No tests touch a database by default.
+The isolated-DB rollback test is opt-in by setting `TEST_DATABASE_URL` to a known disposable database with both migrations applied. The full HTTP account regression suite is opt-in via `SMOKE_BASE_URL` and refuses non-loopback addresses. GitHub Actions now runs PostgreSQL 16, explicit migrations, transactional tests, a production-mode Next server on loopback, and the end-to-end session/cookie/origin tests. Local unit tests do not touch a database or HTTP server unless explicitly configured.
 
 **Not yet built:** email verification, reset flow, partner/admin RBAC, provider-verified payments, webhook inbox/reconciliation, production monitoring, live eSIM/Wi-Fi integration or mobile binaries. The private development VPS is **not approved** as a public production host.

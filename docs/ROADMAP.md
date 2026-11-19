@@ -8,7 +8,7 @@
 - [x] Operations portal with explicit placeholder data.
 - [x] Provider adapter interfaces.
 - [x] Initial PostgreSQL schema.
-- [x] Automated unit checks and GitHub Actions CI.
+- [x] Automated unit checks, PostgreSQL migration/transaction regression and HTTP auth integration in GitHub Actions CI.
 - [ ] End-to-end browser regression tests.
 
 ## 1. Real platform foundation
