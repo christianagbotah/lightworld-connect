@@ -48,3 +48,13 @@
 .account-footer { border-top: 1px solid #254051; color: #82a1b3; padding: 20px 0 30px; font-size: 11px; }
 @media (max-width: 850px) { .account-layout { grid-template-columns: 1fr; gap: 34px; padding: 35px 0 65px; } .account-aside h1 { font-size: 45px; } .account-benefits { margin-top: 25px; } .account-safety { margin-top: 25px; } .account-panel { max-width: 600px; width: 100%; } }
 @media (max-width: 520px) { .account-container { padding: 0 16px; } .account-header { flex-wrap: wrap; padding: 20px 0; } .account-aside h1 { font-size: 39px; } .account-panel { padding: 24px 18px; } }
+.account-link { width: fit-content; margin-top: 9px; border: 0; padding: 6px 0; background: transparent; color: #86eadb; text-decoration: underline; text-underline-offset: 3px; font-weight: 600; font-size: 12px; cursor: pointer; }
+.account-link:hover { color: #e0fffa; }
+.account-inline-action { justify-self: start; display: inline-flex; align-items: center; gap: 8px; margin-top: 6px; padding: 9px 12px; border-radius: 8px; border: 1px solid #4d8590; background: #173d48; color: #9cf1e6; font: inherit; font-size: 12px; cursor: pointer; }
+.account-inline-action:hover { border-color: #79e7d5; background: #24505a; }
+.account-inline-action:disabled, .account-link:disabled { opacity: .6; cursor: wait; }
+.account-divider { margin: 30px 0 22px; border-top: 1px solid #39566a; }
+.account-subheading { display: flex; align-items: center; gap: 10px; font-size: 17px; margin: 0 0 9px; }
+.account-subheading svg { color: #77e9da; }
+.account-form input:focus-visible, .account-form button:focus-visible, .account-inline-action:focus-visible, .account-link:focus-visible { outline: 2px solid #75f7d7; outline-offset: 3px; }
+.account-form .btn-outline { border: 1px solid #507180; background: #153340; color: #e5fbfc; }

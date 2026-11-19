@@ -1,22 +1,35 @@
 'use client';
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, CheckCircle2, CircleAlert, Eye, EyeOff, Loader2, LockKeyhole, LogOut, ShieldCheck, Signal, UserRound } from 'lucide-react';
+import {
+  ArrowLeft, CheckCircle2, CircleAlert, Eye, EyeOff, KeyRound, Loader2,
+  LockKeyhole, LogOut, MailCheck, ShieldCheck, Signal, UserRound,
+} from 'lucide-react';
 import './account.css';
 
-type Account = { id: string; email: string; displayName: string; identityStatus: string };
-type AccountResponse = { account?: Account | null; error?: string };
+type Account = { id: string; email: string; displayName: string; identityStatus: string; emailVerified: boolean };
+type AccountResponse = {
+  account?: Account | null;
+  error?: string;
+  message?: string;
+  verificationEmailStatus?: 'sent' | 'not_configured' | 'failed';
+};
+type Mode = 'register' | 'login' | 'forgot' | 'reset';
 
 export default function AccountPage() {
+  const verificationAttempted = useRef(false);
   const [account, setAccount] = useState<Account | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
-  const [mode, setMode] = useState<'register' | 'login'>('register');
+  const [mode, setMode] = useState<Mode>('register');
   const [email, setEmail] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [recoveryToken, setRecoveryToken] = useState('');
   const [profileName, setProfileName] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [message, setMessage] = useState('');
@@ -48,6 +61,50 @@ export default function AccountPage() {
 
   useEffect(() => { void reload(); }, [reload]);
 
+  useEffect(() => {
+    const match = /^#(verify|reset)=([A-Za-z0-9_-]{43})$/.exec(window.location.hash);
+    if (!match) return;
+    // Fragment tokens are never sent in HTTP requests/referrers. Remove them from the address bar.
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    const [, purpose, token] = match;
+    if (purpose === 'reset') {
+      setRecoveryToken(token);
+      setMode('reset');
+      setMessage('Enter a new password to complete your recovery request.');
+      return;
+    }
+    if (verificationAttempted.current) return;
+    verificationAttempted.current = true;
+    void (async () => {
+      setBusy(true);
+      setError('');
+      try {
+        const response = await fetch('/api/auth/email/verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token }),
+        });
+        const result = await response.json() as AccountResponse;
+        if (!response.ok) throw new Error(result.error || 'Email verification failed.');
+        setMessage('Email address verified. This does not replace regulated identity checks.');
+        await reload();
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : 'Email verification failed.');
+      } finally {
+        setBusy(false);
+      }
+    })();
+  }, [reload]);
+
+  function switchMode(next: Mode) {
+    setMode(next);
+    setError('');
+    setMessage('');
+    setPassword('');
+    setNewPassword('');
+    setShowPassword(false);
+  }
+
   async function submitAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError('');
@@ -64,7 +121,11 @@ export default function AccountPage() {
       setAccount(data.account);
       setProfileName(data.account.displayName);
       setPassword('');
-      setMessage(mode === 'register' ? 'Your account was created. It remains unverified until identity checks are enabled.' : 'You are signed in.');
+      setMessage(mode === 'register'
+        ? data.verificationEmailStatus === 'sent'
+          ? 'Your account was created. Check your inbox to verify your email.'
+          : 'Your account was created, but verification email delivery is not currently available.'
+        : 'You are signed in.');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unexpected error.');
     } finally {
@@ -72,15 +133,59 @@ export default function AccountPage() {
     }
   }
 
-  async function saveProfile(event: FormEvent<HTMLFormElement>) {
+  async function forgotPassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setBusy(true);
     setError('');
     setMessage('');
+    try {
+      const response = await fetch('/api/auth/password/forgot', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      });
+      const data = await response.json() as AccountResponse;
+      if (!response.ok) throw new Error(data.error || 'Recovery could not be requested.');
+      setMessage(data.message || 'If an account exists for this email, instructions will be sent.');
+      setMode('login');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Recovery is unavailable.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function applyReset(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
     setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      const response = await fetch('/api/auth/password/reset', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: recoveryToken, password: newPassword }),
+      });
+      const data = await response.json() as AccountResponse;
+      if (!response.ok) throw new Error(data.error || 'Password reset was not successful.');
+      setRecoveryToken('');
+      setNewPassword('');
+      setAccount(null);
+      setMode('login');
+      setMessage('Password changed. All old sessions are invalid. Sign in with your new password.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to reset this password.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveProfile(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    setMessage('');
     try {
       const response = await fetch('/api/account', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ displayName: profileName }),
       });
       const data = await response.json() as AccountResponse;
@@ -94,6 +199,47 @@ export default function AccountPage() {
     }
   }
 
+  async function changePassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      const response = await fetch('/api/auth/password/change', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      const data = await response.json() as AccountResponse;
+      if (!response.ok) throw new Error(data.error || 'Password change failed.');
+      setCurrentPassword('');
+      setNewPassword('');
+      setPassword('');
+      setAccount(null);
+      setMode('login');
+      setMessage('Password updated. All sessions have been signed out. Please sign in again.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to change your password.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resendVerification() {
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      const response = await fetch('/api/auth/email/resend', { method: 'POST' });
+      const data = await response.json() as AccountResponse;
+      if (!response.ok) throw new Error(data.error || 'Email could not be sent.');
+      setMessage('Verification instructions have been sent. Check your inbox.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to resend verification email.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function logout() {
     setBusy(true);
     setError('');
@@ -102,6 +248,7 @@ export default function AccountPage() {
       if (!response.ok) throw new Error('Unable to sign out.');
       setAccount(null);
       setPassword('');
+      setMode('login');
       setMessage('You have signed out.');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unexpected error.');
@@ -110,6 +257,8 @@ export default function AccountPage() {
     }
   }
 
+  const activeForm = mode === 'register' || mode === 'login';
+
   return (
     <main className="account-shell">
       <div className="account-container">
@@ -117,72 +266,137 @@ export default function AccountPage() {
           <Link className="brand" href="/"><span className="brand-mark"><Signal size={20}/></span><span>Lightworld <span>Connect</span></span></Link>
           <Link className="account-back" href="/"><ArrowLeft size={16}/> Back to storefront</Link>
         </header>
-
         <section className="account-layout" aria-labelledby="account-title">
           <div className="account-aside">
-            <span className="account-kicker"><ShieldCheck size={16}/> Customer identity foundation</span>
+            <span className="account-kicker"><ShieldCheck size={16}/> Secure customer access</span>
             <h1 id="account-title">Your connection.<br/><span>Your account.</span></h1>
-            <p>A single profile for future Wi-Fi passes, eSIM purchases and device management—without merging the underlying network entitlements.</p>
+            <p>A unified profile for future Wi-Fi passes, eSIM packages and connected devices—without merging separate telecom entitlements.</p>
             <div className="account-benefits">
               <div><UserRound size={19}/><span>Keep your personal details in one place</span></div>
-              <div><LockKeyhole size={19}/><span>Protected sign-in and revocable sessions</span></div>
-              <div><ShieldCheck size={19}/><span>Identity checks before regulated services launch</span></div>
+              <div><LockKeyhole size={19}/><span>Protected sign-in, recovery and session revocation</span></div>
+              <div><MailCheck size={19}/><span>Email ownership verification, separate from identity checks</span></div>
             </div>
-            <div className="account-safety"><CircleAlert size={18}/> Development environment. Registering an account does not buy data, activate an eSIM or grant Wi-Fi access.</div>
+            <div className="account-safety"><CircleAlert size={18}/> Development environment. An account cannot buy data, activate an eSIM or grant Wi-Fi access.</div>
           </div>
-
           <div className="account-panel">
             {loading ? (
               <div className="account-loading" role="status"><Loader2 className="animate-spin" size={22}/> Checking account service…</div>
             ) : unavailable ? (
               <div className="account-empty" role="status">
-                <CircleAlert size={30}/>
-                <h2>Accounts not configured here</h2>
+                <CircleAlert size={30}/><h2>Accounts not configured here</h2>
                 <p>The account service requires an isolated PostgreSQL database. This demonstration storefront remains available without one.</p>
                 <Link className="btn btn-outline" href="/">Explore demo plans</Link>
               </div>
+            ) : mode === 'reset' ? (
+              <div>
+                <span className="account-kicker"><KeyRound size={15}/> Secure recovery</span>
+                <h2>Choose a new password</h2>
+                <p className="account-panel-lead">Resetting your password signs out every existing session. This one-time link expires after 15 minutes.</p>
+                <form className="account-form" onSubmit={applyReset}>
+                  <label htmlFor="recovery-password">New password</label>
+                  <div className="account-password">
+                    <input id="recovery-password" type={showPassword ? 'text' : 'password'} value={newPassword}
+                      onChange={e => setNewPassword(e.target.value)} minLength={12} maxLength={128}
+                      autoComplete="new-password" required placeholder="At least 12 characters"/>
+                    <button type="button" aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      onClick={() => setShowPassword(!showPassword)}>{showPassword ? <EyeOff size={18}/> : <Eye size={18}/>}</button>
+                  </div>
+                  <button className="btn btn-primary btn-full" disabled={busy || !recoveryToken}>{busy && <Loader2 size={16} className="animate-spin"/>} Reset password</button>
+                </form>
+                <button className="account-link" type="button" onClick={() => switchMode('login')}>Return to sign in</button>
+              </div>
             ) : account ? (
               <div>
-                <div className="account-panel-top"><div className="account-avatar"><UserRound size={25}/></div><span className="account-status">{account.identityStatus === 'verified' ? 'Verified' : 'Identity not verified'}</span></div>
+                <div className="account-panel-top">
+                  <div className="account-avatar"><UserRound size={25}/></div>
+                  <span className="account-status">{account.emailVerified ? 'Email verified' : 'Email not verified'}</span>
+                </div>
                 <h2>Welcome, {account.displayName}.</h2>
                 <p className="account-panel-lead">Manage the details associated with your Lightworld Connect profile.</p>
-                <div className="account-readonly"><span>Email address</span><strong>{account.email}</strong><small>Email changes will require a verified confirmation process in a later release.</small></div>
+                <div className="account-readonly">
+                  <span>Email address</span><strong>{account.email}</strong>
+                  <small>{account.emailVerified
+                    ? 'Email ownership confirmed. Additional identity checks will be required for regulated services.'
+                    : 'Email ownership has not yet been confirmed. Look for a verification email.'}</small>
+                  {!account.emailVerified && (
+                    <button className="account-inline-action" type="button" disabled={busy}
+                      onClick={() => void resendVerification()}><MailCheck size={15}/> Resend verification email</button>
+                  )}
+                </div>
                 <form onSubmit={saveProfile} className="account-form">
                   <label htmlFor="profile-name">Full name</label>
-                  <input id="profile-name" name="displayName" value={profileName} onChange={e => setProfileName(e.target.value)} minLength={2} maxLength={80} required autoComplete="name"/>
-                  <button type="submit" className="btn btn-primary btn-full" disabled={busy}>{busy && <Loader2 size={15} className="animate-spin"/>} Save profile</button>
+                  <input id="profile-name" name="displayName" value={profileName} onChange={e => setProfileName(e.target.value)}
+                    minLength={2} maxLength={80} required autoComplete="name"/>
+                  <button type="submit" className="btn btn-primary btn-full" disabled={busy}>
+                    {busy && <Loader2 size={15} className="animate-spin"/>} Save profile
+                  </button>
                 </form>
+                <div className="account-divider"/>
+                <h3 className="account-subheading"><KeyRound size={17}/> Password & security</h3>
+                <p className="account-panel-lead">Changing your password securely signs out every device, including this one.</p>
+                <form className="account-form" onSubmit={changePassword}>
+                  <label htmlFor="current-password">Current password</label>
+                  <input id="current-password" type="password" value={currentPassword} onChange={e => setCurrentPassword(e.target.value)}
+                    minLength={12} maxLength={128} autoComplete="current-password" required/>
+                  <label htmlFor="new-password">New password</label>
+                  <input id="new-password" type="password" value={newPassword} onChange={e => setNewPassword(e.target.value)}
+                    minLength={12} maxLength={128} autoComplete="new-password" required/>
+                  <button type="submit" className="btn btn-outline btn-full" disabled={busy}><LockKeyhole size={16}/> Change password and sign out</button>
+                </form>
+                <div className="account-readonly"><small><strong>Identity review:</strong> {account.identityStatus}. Email confirmation does not approve regulatory identity or KYC.</small></div>
                 <button className="account-logout" disabled={busy} onClick={() => void logout()}><LogOut size={16}/> Sign out securely</button>
               </div>
             ) : (
               <div>
-                <div className="account-switch" role="group" aria-label="Account action">
-                  <button type="button" className={mode === 'register' ? 'selected' : ''} aria-pressed={mode === 'register'} onClick={() => { setMode('register'); setError(''); setMessage(''); }}>Create account</button>
-                  <button type="button" className={mode === 'login' ? 'selected' : ''} aria-pressed={mode === 'login'} onClick={() => { setMode('login'); setError(''); setMessage(''); }}>Sign in</button>
-                </div>
-                <h2>{mode === 'register' ? 'Get started' : 'Welcome back'}</h2>
-                <p className="account-panel-lead">{mode === 'register' ? 'Create a development-stage customer profile.' : 'Access your customer profile securely.'}</p>
-                <form onSubmit={submitAuth} className="account-form">
-                  {mode === 'register' && (
-                    <><label htmlFor="account-name">Full name</label><input id="account-name" value={displayName} onChange={e => setDisplayName(e.target.value)} minLength={2} maxLength={80} required autoComplete="name" placeholder="Your full name"/></>
-                  )}
-                  <label htmlFor="account-email">Email address</label>
-                  <input id="account-email" type="email" value={email} onChange={e => setEmail(e.target.value)} maxLength={254} autoComplete="email" required placeholder="you@example.com"/>
-                  <label htmlFor="account-password">Password</label>
-                  <div className="account-password">
-                    <input id="account-password" type={showPassword ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)} minLength={12} maxLength={128} autoComplete={mode === 'register' ? 'new-password' : 'current-password'} required placeholder="At least 12 characters"/>
-                    <button type="button" aria-label={showPassword ? 'Hide password' : 'Show password'} onClick={() => setShowPassword(!showPassword)}>{showPassword ? <EyeOff size={18}/> : <Eye size={18}/>}</button>
+                {activeForm && (
+                  <div className="account-switch" role="group" aria-label="Account action">
+                    <button type="button" className={mode === 'register' ? 'selected' : ''} aria-pressed={mode === 'register'} onClick={() => switchMode('register')}>Create account</button>
+                    <button type="button" className={mode === 'login' ? 'selected' : ''} aria-pressed={mode === 'login'} onClick={() => switchMode('login')}>Sign in</button>
                   </div>
-                  {mode === 'register' && <small className="account-hint">Use a unique password of at least 12 characters. Account verification and password recovery are planned separately.</small>}
-                  <button type="submit" className="btn btn-primary btn-full" disabled={busy}>{busy && <Loader2 size={16} className="animate-spin"/>}{mode === 'register' ? 'Create customer account' : 'Sign in securely'}</button>
-                </form>
+                )}
+                <h2>{mode === 'register' ? 'Get started' : mode === 'login' ? 'Welcome back' : 'Recover your account'}</h2>
+                <p className="account-panel-lead">{mode === 'register' ? 'Create your development-stage customer profile.'
+                  : mode === 'login' ? 'Sign in to your customer profile securely.'
+                    : 'Enter your registered email. If an account exists, a time-limited recovery link will be emailed.'}</p>
+                {mode === 'forgot' ? (
+                  <form className="account-form" onSubmit={forgotPassword}>
+                    <label htmlFor="forgot-email">Email address</label>
+                    <input id="forgot-email" type="email" value={email} onChange={e => setEmail(e.target.value)}
+                      maxLength={254} autoComplete="email" required placeholder="you@example.com"/>
+                    <button className="btn btn-primary btn-full" disabled={busy}>{busy && <Loader2 size={16} className="animate-spin"/>} Request reset link</button>
+                    <button className="account-link" type="button" onClick={() => switchMode('login')}>Back to sign in</button>
+                  </form>
+                ) : (
+                  <form className="account-form" onSubmit={submitAuth}>
+                    {mode === 'register' && (
+                      <><label htmlFor="account-name">Full name</label>
+                        <input id="account-name" value={displayName} onChange={e => setDisplayName(e.target.value)}
+                          minLength={2} maxLength={80} required autoComplete="name" placeholder="Your full name"/></>
+                    )}
+                    <label htmlFor="account-email">Email address</label>
+                    <input id="account-email" type="email" value={email} onChange={e => setEmail(e.target.value)}
+                      maxLength={254} autoComplete="email" required placeholder="you@example.com"/>
+                    <label htmlFor="account-password">Password</label>
+                    <div className="account-password">
+                      <input id="account-password" type={showPassword ? 'text' : 'password'}
+                        value={password} onChange={e => setPassword(e.target.value)}
+                        minLength={12} maxLength={128} autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+                        required placeholder="At least 12 characters"/>
+                      <button type="button" aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        onClick={() => setShowPassword(!showPassword)}>{showPassword ? <EyeOff size={18}/> : <Eye size={18}/>}</button>
+                    </div>
+                    {mode === 'register' && <small className="account-hint">Use a unique password of at least 12 characters. Email verification is separate from required identity checks.</small>}
+                    <button type="submit" className="btn btn-primary btn-full" disabled={busy}>{busy && <Loader2 size={16} className="animate-spin"/>}{mode === 'register' ? 'Create customer account' : 'Sign in securely'}</button>
+                    {mode === 'login' && <button className="account-link" type="button" onClick={() => switchMode('forgot')}>Forgot your password?</button>}
+                  </form>
+                )}
               </div>
             )}
             {error && <p className="account-message account-error" role="alert"><CircleAlert size={17}/>{error}</p>}
             {message && <p className="account-message account-success" role="status"><CheckCircle2 size={17}/>{message}</p>}
           </div>
         </section>
-        <footer className="account-footer">© 2026 Lightworld Technologies Ltd. · No real telecom or payment services connected.</footer>
+        <footer className="account-footer">© 2026 Lightworld Technologies Ltd. · No live payments or telecom provisioning.</footer>
       </div>
     </main>
   );

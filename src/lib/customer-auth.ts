@@ -10,11 +10,12 @@ export type CustomerAccount = {
   email: string;
   displayName: string;
   identityStatus: string;
+  emailVerified: boolean;
 };
 
-type AccountRow = { id: string; email: string; display_name: string; identity_status: string };
+type AccountRow = { id: string; email: string; display_name: string; identity_status: string; email_verified_at: Date | null };
 function publicAccount(row: AccountRow): CustomerAccount {
-  return { id: row.id, email: row.email, displayName: row.display_name, identityStatus: row.identity_status };
+  return { id: row.id, email: row.email, displayName: row.display_name, identityStatus: row.identity_status, emailVerified: Boolean(row.email_verified_at) };
 }
 
 function sha(value: string): string {
@@ -38,7 +39,7 @@ export async function registerCustomer(input: Record<string, unknown>): Promise<
   try {
     return await withTransaction(async (db) => {
       const inserted = await db.query<AccountRow>(
-        "INSERT INTO customers (email, display_name) VALUES ($1,$2) RETURNING id,email,display_name,identity_status",
+        "INSERT INTO customers (email, display_name) VALUES ($1,$2) RETURNING id,email,display_name,identity_status,email_verified_at",
         [email, displayName],
       );
       const account = publicAccount(inserted.rows[0]);
@@ -68,7 +69,7 @@ export async function loginCustomer(input: Record<string, unknown>): Promise<{ a
   );
   if (attempts.rows[0].attempts > 8) throw new InputError('Too many sign-in attempts. Try again in 15 minutes.', 429);
   const result = await getDatabase().query<AccountRow & { password_hash: string }>(
-    'SELECT c.id,c.email,c.display_name,c.identity_status,a.password_hash FROM customers c INNER JOIN customer_credentials a ON a.customer_id=c.id WHERE lower(c.email)=$1',
+    'SELECT c.id,c.email,c.display_name,c.identity_status,c.email_verified_at,a.password_hash FROM customers c INNER JOIN customer_credentials a ON a.customer_id=c.id WHERE lower(c.email)=$1',
     [email],
   );
   const candidate = result.rows[0];
@@ -89,7 +90,7 @@ export async function currentCustomer(): Promise<{ account: CustomerAccount; tok
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
   const result = await getDatabase().query<AccountRow>(
-    "SELECT c.id,c.email,c.display_name,c.identity_status FROM customer_sessions s JOIN customers c ON c.id=s.customer_id WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at > now()",
+    "SELECT c.id,c.email,c.display_name,c.identity_status,c.email_verified_at FROM customer_sessions s JOIN customers c ON c.id=s.customer_id WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at > now()",
     [sha(token)],
   );
   if (!result.rows[0]) return null;
@@ -104,7 +105,7 @@ export async function updateCustomerProfile(id: string, value: unknown): Promise
   const displayName = validateDisplayName(value);
   return await withTransaction(async (db) => {
     const result = await db.query<AccountRow>(
-      'UPDATE customers SET display_name=$1, updated_at=now() WHERE id=$2 RETURNING id,email,display_name,identity_status',
+      'UPDATE customers SET display_name=$1, updated_at=now() WHERE id=$2 RETURNING id,email,display_name,identity_status,email_verified_at',
       [displayName, id],
     );
     if (!result.rows[0]) throw new InputError('Account not found.', 404);

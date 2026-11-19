@@ -46,3 +46,5 @@
 
 ## 6. Proposals and scaled rollout
 - [ ] Prepare regulatory and wholesale proposals **after** product demo is built, as directed by project owner.
+
+- [x] Development email confirmation, SMTP staging transport, one-time password recovery, password change/session revocation and Mailpit CI coverage (not production-authorized).

@@ -26,10 +26,19 @@ This repository is an **unconnected demo**. It is not permitted to accept real c
 - A 256-bit opaque cookie token is rotated on each login; only its SHA-256 digest is persisted. The cookie is HttpOnly, SameSite=Lax and Secure in production; session expiry is seven days, logout revokes the database row.
 - Browser mutation routes require a matching Origin. In production, `APP_ORIGIN` is mandatory; CORS is not enabled.
 - JSON input is capped at 8192 bytes and profile edits are constrained to the authenticated user; transactional audit events are written for register/login/profile edit.
-- No administrator privileges, email verification, purchases or network entitlement can be obtained by creating a customer account.
-- Change of password, user enumeration resistance on registration, account recovery, IP/device throttles, session-device listing, MFA, retention sweeps and penetration tests are outstanding production gates.
+- Email confirmation is distinct from identity/KYC approval. Neither email confirmation nor account registration grants telecom access or payment authorization.
+- A 30-minute single-use email-confirmation challenge and a 15-minute single-use password-reset challenge are stored as SHA-256 hashes. New challenges consume earlier challenges of the same purpose.
+- Password reset/change revokes **all** customer sessions; password change verifies the current password. Email resend is capped at 3 requests per hour, and password recovery is capped at 3 per email per hour.
+- Mail is sent only if SMTP is deliberately enabled. Regular SMTP connections require TLS/STARTTLS with certificate verification. Plain SMTP is permitted only for a loopback-local Mailpit test when explicitly opted in.
+- Password recovery responds identically for known and unknown accounts. Tokens only appear in single-use email links in URL fragments, not API JSON payloads or server request logs.
+- User enumeration resistance on registration, IP/device throttles, session-device listing, MFA, token/limit retention sweeps, bounce feedback, security mail alerts and penetration tests remain production gates.
 
 ### Automated verification
 - CI validates PostgreSQL migration execution, rollback isolation, Next.js production compilation, and an HTTP registration/profile/logout/login sequence against a loopback-only local server.
 - The HTTP suite verifies that cross-origin registration, missing-Origin profile updates, unauthenticated reads, stale revoked sessions and incorrect passwords fail. It checks that cookies are HttpOnly and SameSite=Lax, and that login yields a new token.
 - `SMOKE_BASE_URL` is restricted to `127.0.0.1`/`localhost`; no CI tests initiate real payments or provision telecom networks.
+
+### Automated account email and recovery checks (increment 0003)
+- A separate PostgreSQL migration adds `customers.email_verified_at` and purpose-bound single-use hashed security tokens.
+- CI runs isolated Mailpit, confirms SMTP delivery, checks one-time email verification and replay rejection, checks password recovery for existing/unknown addresses, and confirms reset/change revoke old sessions.
+- Real outbound email, payment settlement and telecom provisioning remain off in the default environment.
