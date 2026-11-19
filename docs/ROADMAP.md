@@ -78,3 +78,6 @@
 
 - [x] Development: role-restricted, audited Wi-Fi site-documentation review, suspension and resubmission with stale-update protection and a partner-visible decision history
 - [ ] Operational: verify actual installation, bind mutually authenticated gateway equipment to reviewed sites, configure RADIUS accounting and controlled session disconnection, test billing and recoveries before first live pilot
+
+- [x] Development: loopback-only signed synthetic Wi-Fi accounting event inbox, idempotent start/interim/stop state tracking, stale/counter-regression rejection, isolated PostgreSQL tables, no billing side effects and HTTP regression tests
+- [ ] Real lab: authenticate MikroTik RADIUS Accounting-Request packets against FreeRADIUS; normalize session identities, input/output gigawords, retransmission behavior, IP/device mapping, quota and disconnect/CoA tests

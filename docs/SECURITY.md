@@ -136,3 +136,9 @@ This repository is an **unconnected demo**. It is not permitted to accept real c
 ### Network inventory Unicode hardening (increment 0016)
 - Site, address, region, gateway label and review-note validation rejects Unicode control (`Cc`), format (`Cf`) and surrogate (`Cs`) code points **before** trimming or whitespace normalization. This includes bidirectional overrides, Arabic letter mark, zero-width controls and malformed UTF-16 surrogate input.
 - Printable international letters and ordinary punctuation remain supported; NAS IDs remain deliberately ASCII-restricted for network identity interoperability. These are data-integrity checks, not a replacement for authorization, audit, or provider review.
+
+### Synthetic Wi-Fi accounting test harness (increment 0014)
+- A separate loopback-only signing key protects internal simulation events. This custom HMAC protocol is **not** the real RADIUS protocol and must not be reused for a production NAS.
+- Synthetic sessions accept only a documentation-reviewed site's proposed gateway; database row locks, immutable unique event IDs and per-session sequence/counter checks prevent duplicate, stale and regressing usage updates.
+- Laboratory event and session tables are separate from commercial entitlements, sessions, orders and payment records. They have no grants for customer/partner reader roles and never activate a network or bill a subscriber.
+- Real deployment still requires NAS-specific shared secrets or mutual authentication, network-level firewall protection, proper RADIUS authenticators/retransmission handling, 64-bit counter wrap management, robust time/quotas, device disconnect tests and independent validation before any billable use.

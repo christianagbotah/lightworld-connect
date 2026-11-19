@@ -83,6 +83,8 @@ jobs:
           PAYMENT_SANDBOX_ENABLED: 'yes'
           PAYMENT_SANDBOX_LOOPBACK_ONLY: 'yes'
           PAYMENT_SANDBOX_SIGNING_KEY: 'ci_internal_sandbox_test_signing_key_not_for_prod_2026'
+          WIFI_LAB_ACCOUNTING_ENABLED: 'yes'
+          WIFI_LAB_ACCOUNTING_SIGNING_KEY: 'ci_internal_wifi_accounting_lab_only_signing_key_2026'
           MFA_ENCRYPTION_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' # CI-only test key, never use in production
           SMTP_ENABLED: 'yes'
           SMTP_HOST: 127.0.0.1
@@ -108,4 +110,4 @@ jobs:
             cat /tmp/lwc-next-smoke.log
             exit 1
           fi
-          SMOKE_BASE_URL=http://127.0.0.1:3100 node --test tests/http.smoke.test.mjs tests/email-security.smoke.test.mjs tests/demo-quotes.smoke.test.mjs tests/console.smoke.test.mjs tests/sessions.smoke.test.mjs tests/sandbox-payments.smoke.test.mjs
+          SMOKE_BASE_URL=http://127.0.0.1:3100 node --test tests/http.smoke.test.mjs tests/email-security.smoke.test.mjs tests/demo-quotes.smoke.test.mjs tests/console.smoke.test.mjs tests/sessions.smoke.test.mjs tests/sandbox-payments.smoke.test.mjs tests/lab-wifi-accounting.smoke.test.mjs
