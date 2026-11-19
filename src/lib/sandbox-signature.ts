@@ -33,3 +33,20 @@ export function verifySandboxPayload(
   const expected = signSandboxPayload(raw,sent,key);
   return timingSafeEqual(Buffer.from(expected,'hex'),Buffer.from(signature,'hex'));
 }
+
+// Next.js may normalize 127.0.0.1 to localhost while running on an
+// explicit loopback hostname. The port and loopback network boundary matter,
+// not which of the two loopback labels the framework uses.
+export function sandboxRequestIsLoopback(rawUrl: string): boolean {
+  if (!sandboxPaymentEnabled()) return false;
+  try {
+    const request = new URL(rawUrl);
+    const configured = new URL(process.env.APP_ORIGIN!);
+    return request.protocol === 'http:'
+      && ['localhost','127.0.0.1'].includes(request.hostname)
+      && request.port === configured.port
+      && !request.username && !request.password;
+  } catch {
+    return false;
+  }
+}

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  signSandboxPayload, verifySandboxPayload, sandboxPaymentEnabled,
+  signSandboxPayload, verifySandboxPayload, sandboxPaymentEnabled, sandboxRequestIsLoopback,
 } from '../src/lib/sandbox-signature.ts';
 import { validateSandboxEvent } from '../src/lib/sandbox-policy.ts';
 
@@ -37,6 +37,10 @@ test('sandbox feature cannot activate without explicit loopback-only configurati
     process.env.NEXT_PUBLIC_DEMO_MODE = 'true';
     process.env.APP_ORIGIN = 'http://127.0.0.1:3100';
     assert.equal(sandboxPaymentEnabled(),true);
+    assert.equal(sandboxRequestIsLoopback('http://127.0.0.1:3100/api/test'),true);
+    assert.equal(sandboxRequestIsLoopback('http://localhost:3100/api/test'),true);
+    assert.equal(sandboxRequestIsLoopback('http://127.0.0.1:9999/api/test'),false);
+    assert.equal(sandboxRequestIsLoopback('https://connect.example.com/api/test'),false);
     process.env.APP_ORIGIN = 'https://connect.example.com';
     assert.equal(sandboxPaymentEnabled(),false);
     process.env.APP_ORIGIN = 'http://127.0.0.1:3100';

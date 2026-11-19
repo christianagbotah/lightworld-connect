@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { currentCustomer } from '@/lib/customer-auth';
 import { databaseConfigured } from '@/lib/database';
 import { createSandboxIntent, listSandboxIntents } from '@/lib/sandbox-payments';
-import { sandboxPaymentEnabled } from '@/lib/sandbox-signature';
+import { sandboxPaymentEnabled, sandboxRequestIsLoopback } from '@/lib/sandbox-signature';
 import { enforceSameOrigin, readLimitedJson } from '@/lib/http-security';
 import { InputError } from '@/lib/auth-policy';
 
@@ -36,7 +36,7 @@ export async function POST(request: Request) {
   if (denied) return denied;
   try {
     enforceSameOrigin(request);
-    if (new URL(request.url).origin !== process.env.APP_ORIGIN) throw new InputError('Sandbox requires loopback access.', 403);
+    if (!sandboxRequestIsLoopback(request.url)) throw new InputError('Sandbox requires loopback access.', 403);
     const current = await currentCustomer();
     if (!current) return NextResponse.json({ error: 'Sign in to start a sandbox checkout.' }, { status: 401, headers });
     if (!current.account.emailVerified) throw new InputError('Verify email before starting a sandbox checkout.', 403);

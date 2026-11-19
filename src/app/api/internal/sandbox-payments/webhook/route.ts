@@ -4,7 +4,7 @@ import { InputError } from '@/lib/auth-policy';
 import { databaseConfigured } from '@/lib/database';
 import { receiveSandboxEvent } from '@/lib/sandbox-payments';
 import { validateSandboxEvent } from '@/lib/sandbox-policy';
-import { sandboxPaymentEnabled, verifySandboxPayload } from '@/lib/sandbox-signature';
+import { sandboxPaymentEnabled, sandboxRequestIsLoopback, verifySandboxPayload } from '@/lib/sandbox-signature';
 
 export const runtime = 'nodejs';
 const headers = { 'Cache-Control': 'no-store' };
@@ -34,7 +34,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Internal sandbox webhook is disabled.' }, { status: 403, headers });
   }
   if (!databaseConfigured()) return NextResponse.json({ error: 'Sandbox database unavailable.' }, { status: 503, headers });
-  if (new URL(request.url).origin !== process.env.APP_ORIGIN) {
+  if (!sandboxRequestIsLoopback(request.url)) {
     return NextResponse.json({ error: 'Internal sandbox is loopback-only.' }, { status: 403, headers });
   }
   try {
