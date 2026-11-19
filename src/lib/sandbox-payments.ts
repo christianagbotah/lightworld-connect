@@ -15,6 +15,7 @@ type IntentRow = {
   reference: string | null;
   created_at: Date;
   updated_at: Date;
+  reversed_at?: Date | null;
 };
 
 export type SandboxIntent = {
@@ -29,6 +30,8 @@ export type SandboxIntent = {
   provider: 'internal_test';
   realPayment: false;
   entitlementIssued: false;
+  testReversed: boolean;
+  testReversedAt: string | null;
 };
 
 const FIELDS = 'id,quote_id,customer_id,amount_pesewas,currency,status,reference,created_at,updated_at';
@@ -42,6 +45,8 @@ function render(row: IntentRow): SandboxIntent {
     status: row.status, reference: row.reference,
     createdAt: row.created_at.toISOString(), updatedAt: row.updated_at.toISOString(),
     provider: 'internal_test', realPayment: false, entitlementIssued: false,
+    testReversed: Boolean(row.reversed_at),
+    testReversedAt: row.reversed_at?.toISOString() ?? null,
   };
 }
 
@@ -106,7 +111,13 @@ export async function createSandboxIntent(
 }
 
 export async function listSandboxIntents(customerId: string, sessionTokenHash: string): Promise<SandboxIntent[]> {
-  const sql = 'SELECT ' + FIELDS + ' FROM sandbox_payment_intents WHERE customer_id=$1 ORDER BY created_at DESC,id DESC LIMIT 30';
+  // The restricted reader cannot read internal journals or reversals.
+  // A narrow SECURITY DEFINER routine returns one timestamp only after
+  // resolving the active opaque session to the owner of the checkout.
+  const reversalTime = process.env.LWC_TENANT_READER_ROLE
+    ? 'public.lwc_authenticated_test_reversal_time(id)'
+    : '(SELECT r.created_at FROM sandbox_test_ledger_journals j JOIN sandbox_test_reversals r ON r.original_journal_id=j.id WHERE j.intent_id=sandbox_payment_intents.id)';
+  const sql = 'SELECT ' + FIELDS + ',' + reversalTime + ' AS reversed_at FROM sandbox_payment_intents WHERE customer_id=$1 ORDER BY created_at DESC,id DESC LIMIT 30';
   const result = process.env.LWC_TENANT_READER_ROLE
     ? await withTenantReader(customerId, sessionTokenHash, (reader) => reader.query<IntentRow>(sql,[customerId]))
     : await getDatabase().query<IntentRow>(sql,[customerId]);

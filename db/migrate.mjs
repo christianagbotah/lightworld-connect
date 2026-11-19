@@ -33,6 +33,7 @@ const migrations = [
   ['0016_sandbox_test_ledger', 'db/migrations/0016_sandbox_test_ledger.sql'],
   ['0017_sandbox_audit_immutability', 'db/migrations/0017_sandbox_audit_immutability.sql'],
   ['0018_sandbox_test_reversal', 'db/migrations/0018_sandbox_test_reversal.sql'],
+  ['0019_authenticated_test_reversal_visibility', 'db/migrations/0019_authenticated_test_reversal_visibility.sql'],
 ];
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 1, connectionTimeoutMillis: 5000 });
 const client = await pool.connect();

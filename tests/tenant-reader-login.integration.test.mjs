@@ -45,6 +45,24 @@ test('tenant reader authenticates as a separate login with no owner elevation or
     );
     assert.ok(Object.values(privilege.rows[0]).every(value=>value===false));
     assert.equal((await client.query('SELECT public.lwc_authenticated_customer() AS id')).rows[0].id,null);
+    const reversalAccess=await client.query(
+      `SELECT
+        has_function_privilege(current_user,
+          'public.lwc_authenticated_test_reversal_time(uuid)','EXECUTE') AS can_see_owned_reversal,
+        has_table_privilege(current_user,'public.sandbox_test_reversals','SELECT') AS direct_reversal_access,
+        has_table_privilege(current_user,'public.sandbox_test_ledger_journals','SELECT') AS direct_journal_access`,
+    );
+    assert.deepEqual(reversalAccess.rows[0],{
+      can_see_owned_reversal:true,
+      direct_reversal_access:false,
+      direct_journal_access:false,
+    });
+    const noPrincipalReversal=await client.query(
+      'SELECT public.lwc_authenticated_test_reversal_time($1::uuid) AS reversed_at',
+      ['00000000-0000-4000-8000-000000000001'],
+    );
+    assert.equal(noPrincipalReversal.rows[0].reversed_at,null);
+
 
     await assert.rejects(client.query('SET ROLE lwc_ci'),
       (error)=>error.code==='42501','Reader must never escalate to the migration owner.');

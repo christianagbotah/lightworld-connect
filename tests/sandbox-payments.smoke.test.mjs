@@ -273,7 +273,16 @@ test('loopback signed sandbox payment lifecycle denies spoofing, double credits 
     assert.equal(history.status,200);
     assert.equal(history.body.checkouts.length,1);
     assert.equal(history.body.checkouts[0].status,'test_confirmed');
+    assert.equal(history.body.checkouts[0].testReversed,true);
+    assert.equal(Number.isNaN(Date.parse(history.body.checkouts[0].testReversedAt)),false);
     assert.equal(history.body.checkouts[0].realPayment,false);
+    const outsiderAfterReversal=await request('/api/account/sandbox-checkouts',{
+      cookie:b.cookie,
+    });
+    assert.equal(outsiderAfterReversal.status,200);
+    assert.deepEqual(outsiderAfterReversal.body.checkouts,[],
+      'Another account must never see the test reversal timestamp.');
+
 
     const invoiceCount = await pool.query('SELECT count(*)::int AS count FROM orders WHERE customer_id=$1',[a.id]);
     const entitlementCount = await pool.query('SELECT count(*)::int AS count FROM entitlements WHERE customer_id=$1',[a.id]);
@@ -303,6 +312,11 @@ test('loopback signed sandbox payment lifecycle denies spoofing, double credits 
     assert.equal(rejection.status,200,JSON.stringify(rejection.body));
     assert.equal(rejection.body.decision,'applied');
     assert.equal(rejection.body.status,'test_rejected');
+    const rejectedHistory=await request('/api/account/sandbox-checkouts',{cookie:a.cookie});
+    const rejectedCheckout=rejectedHistory.body.checkouts.find(c=>c.id===rejectedIntentId);
+    assert.equal(rejectedCheckout.testReversed,false);
+    assert.equal(rejectedCheckout.testReversedAt,null);
+
     await assert.rejects(pool.query(
       "UPDATE sandbox_payment_intents SET status='awaiting_test_confirmation' WHERE id=$1",
       [rejectedIntentId],

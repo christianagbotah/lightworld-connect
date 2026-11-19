@@ -20,6 +20,7 @@ type SandboxCheckout = {
   id: string; quoteId: string; amountPesewas: number; currency: 'GHS';
   status: 'awaiting_test_confirmation' | 'test_confirmed' | 'test_rejected';
   reference: string | null; realPayment: false; entitlementIssued: false;
+  testReversed: boolean; testReversedAt: string | null;
 };
 type AccountResponse = {
   account?: Account | null;
@@ -645,7 +646,9 @@ export default function AccountPage() {
                           <small>Simulation only</small>
                           {sandboxCheckouts.find((item) => item.quoteId === quote.id) ? (
                             <small>
-                              {sandboxCheckouts.find((item) => item.quoteId === quote.id)?.status.replaceAll('_', ' ')}
+                              {sandboxCheckouts.find((item) => item.quoteId === quote.id)?.testReversed
+                                ? 'Test reversal recorded — no real money refunded'
+                                : sandboxCheckouts.find((item) => item.quoteId === quote.id)?.status.replaceAll('_', ' ')}
                             </small>
                           ) : sandboxEnabled && account.emailVerified ? (
                             <button className="account-inline-action" type="button"

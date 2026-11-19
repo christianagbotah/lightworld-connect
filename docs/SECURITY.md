@@ -189,3 +189,10 @@ database privilege audit.
 - Transaction-scoped event-ID and journal-ID locks prevent duplicate credits and inconsistent concurrency, preserving deterministic same-event replays and refusing different-event second reversals.
 - CI exercises unsigned, stale, payment-key-signed, mismatched, duplicate, concurrent, conflicting and forged synthetic reversal attempts, original-payment immutability and double-entry equality. CI-only reconciliation also verifies the synthetic net clearing and customer credit totals.
 - No genuine funds, refunds, live provider callbacks, customer entitlements, telecom sessions or merchant settlement are touched. Real-money reversal approval, settlement, fraud analysis, legal retention and dispute handling still need independent implementation and certification.
+
+### Synthetic test-reversal visibility without accounting-table privileges (increment 0019)
+
+- Customer-facing test reversal status is derived from the append-only compensating journal rather than rewriting the original signed confirmation.
+- `lwc_authenticated_test_reversal_time` returns only the timestamp of an owned test checkout, resolving the customer through an active, unrevoked server-issued session hash. It is SECURITY DEFINER with a fixed search path and no PUBLIC EXECUTE grant.
+- Restricted reader roles receive only EXECUTE on this narrow function, **not SELECT on internal test journals or reversal details**. Ownership is independently enforced inside PostgreSQL, not by an untrusted client-supplied customer ID.
+- Account HTTP and separate-login CI tests verify no cross-customer visibility or anonymous timestamp leakage. Real provider refunds remain disabled.

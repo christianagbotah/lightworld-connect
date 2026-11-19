@@ -92,3 +92,6 @@
 
 - [x] Development: separately signed full **synthetic reversal**, immutable inverse double-entry journal, event/source-level concurrency protections, no historical rewrite and extended CI-only net-ledger reconciliation
 - [ ] Commercial payments: genuine provider refund/reversal endpoints, approval governance, partial refunds, chargebacks, tax/accounting treatment and merchant-statement-based reconciliation with independent audit
+
+- [x] Development: customer-visible full-amount **test reversal** state with session-bound database lookup, no direct accounting-table access for restricted readers and separate-login/HTTP regression coverage
+- [ ] Production: real payment-provider refund status, detailed disputes and partial reversals, idempotent merchant settlement callbacks, reconciled ledgers and compliant customer communications

@@ -118,3 +118,7 @@ its synthetic source event or checkout could be rewritten.
 
 ## Increment 0018 — full compensating internal test reversal
 A separate loopback-signed internal endpoint accepts a full, exact-amount reversal request against an already confirmed test-ledger journal. The service serializes globally unique reversal event IDs and original-journal IDs under transaction advisory locks, checks the original source, and writes an immutable two-line inverse accounting record. A deferred database constraint verifies correct source/amount/currency, permitted directions and equal debit/credit totals at COMMIT. The original confirmation never changes; `test_reversed` is represented by the existence of the unique compensating reversal, not by mutating the original test payment. CI reconciles gross and net synthetic balances. There are no external refund, merchant settlement or network effects.
+
+## Increment 0019 — account-visible but tenant-bound test reversal
+
+A narrowly granted SECURITY DEFINER read routine joins immutable synthetic reversal records to their original test journal and customer checkout, returning a single reversal timestamp only for the active session's customer. The account GET handler renders `testReversed` and `testReversedAt` without exposing journal lines, test event payloads or any commercial payment data. The UI explicitly labels this as a fictional reversal, while preserving the original final confirmed test payment state.
