@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import pg from 'pg';
+import { totpAt } from '../src/lib/mfa-crypto.ts';
 
 const base = process.env.SMOKE_BASE_URL;
 const database = process.env.TEST_DATABASE_URL;
@@ -67,6 +68,51 @@ test('console roles prevent self-escalation, cross-partner access and live activ
       'UPDATE customers SET email_verified_at=now() WHERE id = ANY($1::uuid[])',
       [[admin.id,manager.id,viewer.id,outsider.id]],
     );
+    const beginMfa = async (account) => {
+      const start = await request('/api/auth/mfa/setup', {
+        method: 'POST', cookie: account.cookie, data: { currentPassword: password },
+      });
+      assert.equal(start.status, 200, JSON.stringify(start.body));
+      const secret = start.body.setup.secret;
+      const code = totpAt(secret, Math.floor(Date.now() / 30_000));
+      const confirmation = await request('/api/auth/mfa/confirm', {
+        method: 'POST', cookie: account.cookie, data: { code },
+      });
+      assert.equal(confirmation.status, 200, JSON.stringify(confirmation.body));
+      assert.equal(confirmation.body.enabled, true);
+      assert.equal(confirmation.body.recoveryCodes.length, 8);
+      return { secret, recoveryCodes: confirmation.body.recoveryCodes };
+    };
+    // A privileged role cannot be bootstrapped before MFA is configured.
+    const deniedBootstrap = spawnSync(process.execPath, ['scripts/bootstrap-platform-admin.mjs'], {
+      encoding: 'utf8', timeout: 10000,
+      env: {
+        ...process.env, DATABASE_URL: database,
+        LWC_ADMIN_EMAIL: admin.email,
+        LWC_ALLOW_ADMIN_BOOTSTRAP: 'I_UNDERSTAND_THIS_GRANTS_PLATFORM_ACCESS',
+      },
+    });
+    assert.equal(deniedBootstrap.status, 1);
+
+    await beginMfa(admin);
+    await beginMfa(manager);
+    await beginMfa(viewer);
+    const outsiderMfa = await beginMfa(outsider);
+    assert.equal((await request('/api/auth/mfa/status', { cookie: admin.cookie })).body.mfa.enabled, true);
+    assert.equal((await request('/api/auth/login', {
+      method: 'POST', data: { email: outsider.email, password },
+    })).status, 401);
+    const recoveryLogin = await request('/api/auth/login', {
+      method: 'POST', data: { email: outsider.email, password, recoveryCode: outsiderMfa.recoveryCodes[0] },
+    });
+    assert.equal(recoveryLogin.status, 200, JSON.stringify(recoveryLogin.body));
+    assert.equal((await request('/api/auth/login', {
+      method: 'POST', data: { email: outsider.email, password, recoveryCode: outsiderMfa.recoveryCodes[0] },
+    })).status, 401);
+    assert.equal((await request('/api/auth/logout', {
+      method: 'POST', cookie: recoveryLogin.cookie,
+    })).status, 200);
+
     const bootstrap = spawnSync(process.execPath, ['scripts/bootstrap-platform-admin.mjs'], {
       encoding: 'utf8', timeout: 10000,
       env: {

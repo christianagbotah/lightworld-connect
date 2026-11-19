@@ -67,3 +67,10 @@
 .account-quote-value { text-align: right; white-space: nowrap; }
 .account-quote-value small { color: #f3d49e; }
 .account-muted { margin-top: 8px; font-size: 12px; line-height: 1.7; color: #9db9c9; }
+
+.account-mfa-setup { padding:18px; margin:17px 0; border-radius:12px; border:1px solid #3d7181; background:#102d3d; display:grid; gap:12px; }
+.account-mfa-setup p { margin:0; font-size:12px; line-height:1.65; color:#b3d1dd; }
+.account-secret { display:block; padding:13px 10px; border-radius:8px; color:#a9ffe6; background:#071c2a; font-size:14px; letter-spacing:.065em; overflow-wrap:anywhere; user-select:all; }
+.account-recovery-codes { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
+.account-recovery-codes code { background:#071a27; color:#d5fdee; border:1px solid #315769; border-radius:7px; padding:9px 6px; font-size:11px; overflow-wrap:anywhere; text-align:center; }
+@media (max-width:520px) { .account-recovery-codes { grid-template-columns:1fr; } }

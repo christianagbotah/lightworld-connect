@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import './account.css';
 
-type Account = { id: string; email: string; displayName: string; identityStatus: string; emailVerified: boolean };
+type Account = { id: string; email: string; displayName: string; identityStatus: string; emailVerified: boolean; mfaEnabled: boolean };
 type DemoQuote = {
   id: string; planLabel: string; channel: 'wifi' | 'esim'; quantity: number;
   totalFormatted: string; status: 'simulated_only'; createdAt: string; paid: false; provisioned: false;
@@ -32,6 +32,12 @@ export default function AccountPage() {
   const [email, setEmail] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
+  const [secondFactor, setSecondFactor] = useState('');
+  const [mfaSetupPassword, setMfaSetupPassword] = useState('');
+  const [mfaSetupCode, setMfaSetupCode] = useState('');
+  const [mfaSetup, setMfaSetup] = useState<{ secret: string; provisioningUri: string } | null>(null);
+  const [mfaRecoveryCodes, setMfaRecoveryCodes] = useState<string[]>([]);
+  const [mfaAvailable, setMfaAvailable] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [recoveryToken, setRecoveryToken] = useState('');
@@ -58,6 +64,13 @@ export default function AccountPage() {
         setAccount(data.account);
         setProfileName(data.account.displayName);
         setQuotes([]);
+        try {
+          const statusResponse = await fetch('/api/auth/mfa/status', { cache: 'no-store' });
+          if (statusResponse.ok) {
+            const payload = await statusResponse.json() as { mfa?: { configured: boolean } };
+            setMfaAvailable(Boolean(payload.mfa?.configured));
+          }
+        } catch { /* Account remains usable if the optional security service is down. */ }
         try {
           const quoteResponse = await fetch('/api/account/quotes', { cache: 'no-store' });
           if (quoteResponse.ok) {
@@ -117,6 +130,7 @@ export default function AccountPage() {
     setError('');
     setMessage('');
     setPassword('');
+    setSecondFactor('');
     setNewPassword('');
     setShowPassword(false);
   }
@@ -130,7 +144,11 @@ export default function AccountPage() {
       const response = await fetch('/api/auth/' + (mode === 'register' ? 'register' : 'login'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password, ...(mode === 'register' ? { displayName } : {}) }),
+        body: JSON.stringify({
+          email, password, ...(mode === 'register' ? { displayName } : {}),
+          ...(mode === 'login' && secondFactor ? /^\d{6}$/.test(secondFactor)
+            ? { otp: secondFactor } : { recoveryCode: secondFactor } : {}),
+        }),
       });
       const data = await response.json() as AccountResponse;
       if (!response.ok || !data.account) throw new Error(data.error || 'Unable to complete this request.');
@@ -138,6 +156,7 @@ export default function AccountPage() {
       setQuotes([]);
       setProfileName(data.account.displayName);
       setPassword('');
+      setSecondFactor('');
       await reload();
       setMessage(mode === 'register'
         ? data.verificationEmailStatus === 'sent'
@@ -192,6 +211,61 @@ export default function AccountPage() {
       setMessage('Password changed. All old sessions are invalid. Sign in with your new password.');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to reset this password.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function beginAuthenticatorSetup(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    setMessage('');
+    setMfaRecoveryCodes([]);
+    try {
+      const response = await fetch('/api/auth/mfa/setup', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword: mfaSetupPassword }),
+      });
+      const data = await response.json() as {
+        setup?: { secret: string; provisioningUri: string };
+        error?: string;
+      };
+      if (!response.ok || !data.setup) throw new Error(data.error || 'Authenticator setup could not start.');
+      setMfaSetup(data.setup);
+      setMfaSetupCode('');
+      setMfaSetupPassword('');
+      setMessage('Add this key to your authenticator app and confirm with the current 6-digit code. Setup expires in 10 minutes.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to start setup.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirmAuthenticatorSetup(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      const response = await fetch('/api/auth/mfa/confirm', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: mfaSetupCode }),
+      });
+      const data = await response.json() as {
+        enabled?: boolean; recoveryCodes?: string[]; error?: string;
+      };
+      if (!response.ok || !data.enabled || !data.recoveryCodes) {
+        throw new Error(data.error || 'Authenticator code was not accepted.');
+      }
+      setMfaRecoveryCodes(data.recoveryCodes);
+      setMfaSetup(null);
+      setMfaSetupCode('');
+      setAccount(current => current ? { ...current, mfaEnabled: true } : current);
+      setMessage('Authenticator enabled. Save the one-time recovery codes below in a secure offline place.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to confirm setup.');
     } finally {
       setBusy(false);
     }
@@ -268,6 +342,9 @@ export default function AccountPage() {
       if (!response.ok) throw new Error('Unable to sign out.');
       setAccount(null);
       setQuotes([]);
+      setMfaSetup(null);
+      setMfaRecoveryCodes([]);
+      setSecondFactor('');
       setPassword('');
       setMode('login');
       setMessage('You have signed out.');
@@ -364,6 +441,69 @@ export default function AccountPage() {
                     minLength={12} maxLength={128} autoComplete="new-password" required/>
                   <button type="submit" className="btn btn-outline btn-full" disabled={busy}><LockKeyhole size={16}/> Change password and sign out</button>
                 </form>
+                <div className="account-divider"/>
+                <h3 className="account-subheading"><ShieldCheck size={17}/> Authenticator security</h3>
+                <p className="account-panel-lead">
+                  Two-factor authentication is required for platform and partner operations.
+                  Codes come from your authenticator app; email verification alone is insufficient.
+                </p>
+                {account.mfaEnabled ? (
+                  <div className="account-readonly">
+                    <strong><CheckCircle2 size={15} style={{ display: 'inline', marginRight: 7 }}/> Authenticator enabled</strong>
+                    <small>Use a six-digit authenticator code or one unused recovery code each time you sign in.
+                      Keep your recovery codes offline. MFA cannot be disabled from this development portal.</small>
+                  </div>
+                ) : !account.emailVerified ? (
+                  <p className="account-hint">Verify your email before configuring your authenticator.</p>
+                ) : !mfaAvailable ? (
+                  <p className="account-hint">Authenticator setup is not configured on this server yet.</p>
+                ) : !mfaSetup ? (
+                  <form onSubmit={beginAuthenticatorSetup} className="account-form">
+                    <label htmlFor="mfa-setup-password">Confirm current password</label>
+                    <input id="mfa-setup-password" type="password" value={mfaSetupPassword}
+                      onChange={event => setMfaSetupPassword(event.target.value)}
+                      minLength={12} maxLength={128} required autoComplete="current-password"/>
+                    <button className="btn btn-outline btn-full" type="submit" disabled={busy}>
+                      <ShieldCheck size={16}/> Set up authenticator
+                    </button>
+                  </form>
+                ) : (
+                  <div className="account-mfa-setup">
+                    <p>Enter this secret manually in an authenticator app. Never share it.</p>
+                    <code className="account-secret">{mfaSetup.secret}</code>
+                    <p className="account-hint">Account: {account.email}. Choose a time-based, six-digit SHA-1 code.</p>
+                    <form className="account-form" onSubmit={confirmAuthenticatorSetup}>
+                      <label htmlFor="mfa-setup-code">Current six-digit code</label>
+                      <input id="mfa-setup-code" type="text" inputMode="numeric"
+                        autoComplete="one-time-code" pattern="[0-9]{6}" minLength={6} maxLength={6}
+                        value={mfaSetupCode} onChange={event => setMfaSetupCode(event.target.value)}
+                        placeholder="123456" required/>
+                      <button className="btn btn-primary btn-full" disabled={busy} type="submit">
+                        Confirm and enable MFA
+                      </button>
+                    </form>
+                    <button className="account-link" type="button" onClick={() => {
+                      setMfaSetup(null); setMfaSetupCode('');
+                    }}>Cancel setup</button>
+                  </div>
+                )}
+                {mfaRecoveryCodes.length > 0 && (
+                  <div className="account-mfa-setup" role="status">
+                    <strong>Save these recovery codes once</strong>
+                    <p>Each code works once. Keep them in a secure password manager or offline.
+                      They will not be displayed again.</p>
+                    <div className="account-recovery-codes">
+                      {mfaRecoveryCodes.map((code) => <code key={code}>{code}</code>)}
+                    </div>
+                    <button type="button" className="account-inline-action"
+                      onClick={() => { void navigator.clipboard.writeText(mfaRecoveryCodes.join('\n')); }}>
+                      Copy recovery codes
+                    </button>
+                    <button type="button" className="account-link" onClick={() => setMfaRecoveryCodes([])}>
+                      I've saved these codes
+                    </button>
+                  </div>
+                )}
                 <div className="account-readonly"><small><strong>Identity review:</strong> {account.identityStatus}. Email confirmation does not approve regulatory identity or KYC.</small></div>
                 <div className="account-divider"/>
                 <h3 className="account-subheading">Saved demo quotes</h3>
@@ -420,6 +560,16 @@ export default function AccountPage() {
                       <button type="button" aria-label={showPassword ? 'Hide password' : 'Show password'}
                         onClick={() => setShowPassword(!showPassword)}>{showPassword ? <EyeOff size={18}/> : <Eye size={18}/>}</button>
                     </div>
+                    {mode === 'login' && (
+                      <>
+                        <label htmlFor="second-factor">Authenticator or recovery code (if enabled)</label>
+                        <input id="second-factor" type="text" value={secondFactor}
+                          onChange={event => setSecondFactor(event.target.value.trim())}
+                          maxLength={22} autoComplete="one-time-code" inputMode="text"
+                          placeholder="6-digit code or one-time recovery code"/>
+                        <small className="account-hint">Required for accounts that have enabled two-factor authentication.</small>
+                      </>
+                    )}
                     {mode === 'register' && <small className="account-hint">Use a unique password of at least 12 characters. Email verification is separate from required identity checks.</small>}
                     <button type="submit" className="btn btn-primary btn-full" disabled={busy}>{busy && <Loader2 size={16} className="animate-spin"/>}{mode === 'register' ? 'Create customer account' : 'Sign in securely'}</button>
                     {mode === 'login' && <button className="account-link" type="button" onClick={() => switchMode('forgot')}>Forgot your password?</button>}

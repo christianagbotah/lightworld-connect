@@ -64,6 +64,7 @@ jobs:
       - name: Exercise account, email, quotes and role permissions on loopback
         env:
           APP_ORIGIN: http://127.0.0.1:3100
+          MFA_ENCRYPTION_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' # CI-only test key, never use in production
           SMTP_ENABLED: 'yes'
           SMTP_HOST: 127.0.0.1
           SMTP_PORT: '1025'

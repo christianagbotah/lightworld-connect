@@ -57,3 +57,11 @@ This repository is an **unconnected demo**. It is not permitted to accept real c
 - All non-platform organization listing is filtered in SQL to the authenticated customer's active membership. Viewer access does not expose member directories or grant writes. Suspended organizations do not authorize partners.
 - The existing `/admin` is a separately labeled **public mock-only screen**, with no live operations or sensitive customer records.
 - Production gates: implement row-level security enforced by a non-owner/non-bypass DB role, MFA/step-up authentication, operator revocation and approval workflows, robust abuse throttling, audits/monitoring and separate hosting before exposure to real data.
+
+### Enforced multi-factor authentication (increment 0006)
+- Privileged platform and partner users must enroll a TOTP authenticator; `/api/console/*` denies any account without enabled MFA and a verified MFA session, regardless of email status or RBAC assignment.
+- The seed is stored with AES-256-GCM authentication under an externally managed 256-bit key, never in plaintext in PostgreSQL. Enrollment expires after 10 minutes and requires the current password and an authenticated browser origin.
+- One-time TOTP counters are locked and advanced transactionally; six-digit, 30-second SHA-1 TOTP accepts at most ±1 step for clock skew and refuses replay. Recovery codes are random 128-bit values, persist only as hashes, are displayed once and can be used once.
+- A wrong password or second-factor code counts toward the email-based 15-minute login throttle. Account password reset does **not** disable MFA or bypass the second factor.
+- A confirmed MFA enrollment revokes other active sessions. An operator bootstrap now requires a previously email-verified and MFA-enabled customer. The public demo admin cannot grant privileges.
+- Mandatory before production: privileged role attestation and revocation, protected KMS key rotation, verified account recovery, rate limits per IP/device, security alerts, penetration tests, and tenant RLS with a restricted DB role.

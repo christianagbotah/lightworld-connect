@@ -20,11 +20,11 @@ if (process.env.LWC_ALLOW_ADMIN_BOOTSTRAP !== 'I_UNDERSTAND_THIS_GRANTS_PLATFORM
       db = await pool.connect();
       await db.query('BEGIN');
       const result = await db.query(
-        'SELECT id FROM customers WHERE lower(email)=$1 AND email_verified_at IS NOT NULL FOR UPDATE',
+        'SELECT c.id FROM customers c JOIN customer_mfa m ON m.customer_id=c.id AND m.enabled_at IS NOT NULL WHERE lower(c.email)=$1 AND c.email_verified_at IS NOT NULL FOR UPDATE',
         [target],
       );
       const id = result.rows[0]?.id;
-      if (!id) throw new Error('Only an existing email-verified customer can be granted platform access.');
+      if (!id) throw new Error('Only an existing email-verified, MFA-enabled customer can be granted platform access.');
       await db.query(
         'INSERT INTO platform_staff(customer_id) VALUES ($1) ON CONFLICT (customer_id) DO UPDATE SET revoked_at=NULL',
         [id],

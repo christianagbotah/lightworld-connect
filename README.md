@@ -2,7 +2,7 @@
 
 A standalone, Ghana-first **hybrid eSIM + cloud-managed Wi-Fi** platform for Lightworld Technologies Ltd.
 
-**Status:** Private development prototype. The storefront, captive portal, mock checkout and network dashboards are demonstrations. PostgreSQL-backed customer accounts, email verification/recovery, saved demonstration quotes, and restricted partner/platform administration are implemented for isolated development only. No live telecom provisioning, RADIUS gateway, payment capture, regulatory authorization, or production deployment is connected.
+**Status:** Private development prototype. The storefront, captive portal, mock checkout and network dashboards are demonstrations. PostgreSQL-backed customer accounts, email verification/recovery, saved demonstration quotes, and restricted partner/platform administration and TOTP multi-factor authentication are implemented for isolated development only. No live telecom provisioning, RADIUS gateway, payment capture, regulatory authorization, or production deployment is connected.
 
 ## Local development
 
@@ -26,7 +26,8 @@ Open `http://localhost:3000`.
 - `/api/catalog`, `/api/hotspots`, `/api/health` — read-only demo endpoints.
 - `/api/auth/register`, `/api/auth/login`, `/api/auth/logout`, `/api/auth/email/*`, `/api/auth/password/*`, `/api/account` — DB-backed customer identity and recovery endpoints, fail closed without DATABASE_URL.
 - `/api/account/quotes` — authenticated, idempotent **demo quote** save/history with server-side price snapshots. Requires NEXT_PUBLIC_DEMO_MODE=true, never charges or provisions.
-- `/api/console/self`, `/api/console/organizations`, `/api/console/organizations/[id]/members` — restricted, audited platform/partner operations.
+- `/api/console/self`, `/api/console/organizations`, `/api/console/organizations/[id]/members` — restricted, audited platform/partner operations that require verified email and a verified MFA session.
+- `/api/auth/mfa/setup`, `/api/auth/mfa/confirm`, `/api/auth/mfa/status` — authenticated TOTP enrollment with encrypted secrets and one-time recovery codes.
 - `/api/demo/orders` — validation-only order simulation. **No customer charges or provisioning.**
 - `db/schema.sql`, `db/migrations/` and `db/migrate.mjs` — explicit, transaction-safe PostgreSQL migrations.
 - `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, `docs/SECURITY.md` — implementation guidance and security gates.
@@ -71,7 +72,7 @@ An authenticated customer can save a sample plan selection from the storefront a
 
 Migration `0005_partner_access` adds **offline-assigned platform administrator** roles, organization-scoped partner administrator/viewer memberships, and partner contact records. Registration never grants operations privileges. The console at `/console` requires a valid customer session, an email-verified account and a platform/partner role. The server scopes organization and member reads and writes by authorized membership; partner administrators can add **only viewers** to their own organization, and only the platform administrator can appoint another partner administrator or create a pending organization. A fresh sign-in within 30 minutes is required for privileged mutations. Organization creation **never activates an organization, gateway or payment provider**.
 
-A verified existing customer's first platform role can be assigned **only by an authorized operator** running an offline command after checking the intended database and user, and exporting these values in the operator's shell (never commit or log secrets):
+An MFA-enabled, email-verified existing customer's first platform role can be assigned **only by an authorized operator** running an offline command after checking the intended database and user, and exporting these values in the operator's shell (never commit or log secrets):
 
 ```bash
 # Only from an authorized isolated development shell with DATABASE_URL already configured
@@ -81,3 +82,11 @@ npm run admin:bootstrap
 ```
 
 The script fails closed without both the exact gate and a previously verified customer, writes an audit event, and is never exposed through HTTP. Do not run it against a shared/prod database without a separate approved access process. Production requires MFA, a formal operator approval/revocation workflow, tenant database RLS, penetration testing and an isolated application/database host before enabling real operations. The public `/admin` page is still a mock dashboard and must not be used to access customer records.
+
+### Authenticator-based MFA (development increment 0006)
+
+Migration `0006_mfa` adds encrypted authenticator enrollment, one-time recovery-code hashes, replay-resistant TOTP counters and session-level MFA verification. Set `MFA_ENCRYPTION_KEY` to a secret, random 32-byte base64url key in **the host's secret manager or untracked environment** before offering MFA setup; otherwise setup fails closed. Do not reuse the public GitHub CI-only key. Losing/changing the encryption key will break existing second factors; production requires managed key rotation, backups and documented account-recovery procedures.
+
+An email-verified customer signs in, enters their current password to start a 10-minute enrollment, adds the secret manually to an authenticator app, then confirms with a six-digit time-based code. They receive eight 128-bit recovery codes displayed **only once**. Existing sessions except the enrolling session are revoked. After activation, every subsequent login requires an unused, time-windowed authenticator code or a previously unused recovery code, in addition to the password. Replayed TOTP steps and recovery codes are rejected transactionally. Privileged console access requires an enabled MFA method and a session whose MFA has been verified.
+
+**Limitations:** There is deliberately no customer-controlled MFA disable/bypass endpoint. Locked-out customers need a separately designed identity-verified support recovery process; possession of email alone never bypasses MFA. Production also requires MFA account recovery governance, monitored alerting, key rotation/KMS and independent security testing.

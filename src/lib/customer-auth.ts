@@ -4,6 +4,7 @@ import { getDatabase, withTransaction } from './database';
 import { emailRateBucket, normalizeEmail, validateDisplayName, validatePassword, InputError } from './auth-policy';
 import { hashPassword, verifyPassword, spendPasswordWork } from './password';
 import { SESSION_COOKIE, SESSION_SECONDS } from './http-security';
+import { verifyLoginSecondFactor } from './mfa-service';
 
 export type CustomerAccount = {
   id: string;
@@ -11,22 +12,23 @@ export type CustomerAccount = {
   displayName: string;
   identityStatus: string;
   emailVerified: boolean;
+  mfaEnabled: boolean;
 };
 
-type AccountRow = { id: string; email: string; display_name: string; identity_status: string; email_verified_at: Date | null };
+type AccountRow = { id: string; email: string; display_name: string; identity_status: string; email_verified_at: Date | null; mfa_enabled_at?: Date | null };
 function publicAccount(row: AccountRow): CustomerAccount {
-  return { id: row.id, email: row.email, displayName: row.display_name, identityStatus: row.identity_status, emailVerified: Boolean(row.email_verified_at) };
+  return { id: row.id, email: row.email, displayName: row.display_name, identityStatus: row.identity_status, emailVerified: Boolean(row.email_verified_at), mfaEnabled: Boolean(row.mfa_enabled_at) };
 }
 
 function sha(value: string): string {
   return createHash('sha256').update(value).digest('hex');
 }
 
-async function issueSession(customerId: string, client: import('pg').PoolClient): Promise<string> {
+async function issueSession(customerId: string, client: import('pg').PoolClient, mfaVerified = false): Promise<string> {
   const token = randomBytes(32).toString('base64url');
   await client.query(
-    "INSERT INTO customer_sessions (token_hash, customer_id, expires_at) VALUES ($1,$2,now() + interval '7 days')",
-    [sha(token), customerId],
+    "INSERT INTO customer_sessions (token_hash, customer_id, expires_at, mfa_verified_at) VALUES ($1,$2,now() + interval '7 days',$3)",
+    [sha(token), customerId, mfaVerified ? new Date() : null],
   );
   return token;
 }
@@ -69,14 +71,15 @@ export async function loginCustomer(input: Record<string, unknown>): Promise<{ a
   );
   if (attempts.rows[0].attempts > 8) throw new InputError('Too many sign-in attempts. Try again in 15 minutes.', 429);
   const result = await getDatabase().query<AccountRow & { password_hash: string }>(
-    'SELECT c.id,c.email,c.display_name,c.identity_status,c.email_verified_at,a.password_hash FROM customers c INNER JOIN customer_credentials a ON a.customer_id=c.id WHERE lower(c.email)=$1',
+    'SELECT c.id,c.email,c.display_name,c.identity_status,c.email_verified_at,ma.enabled_at AS mfa_enabled_at,a.password_hash FROM customers c INNER JOIN customer_credentials a ON a.customer_id=c.id LEFT JOIN customer_mfa ma ON ma.customer_id=c.id WHERE lower(c.email)=$1',
     [email],
   );
   const candidate = result.rows[0];
   const matches = candidate ? await verifyPassword(password, candidate.password_hash) : (await spendPasswordWork(password), false);
   if (!matches) throw new InputError('Email or password was not accepted.', 401);
   return await withTransaction(async (db) => {
-    const token = await issueSession(candidate.id, db);
+    const mfaVerified = await verifyLoginSecondFactor(db, candidate.id, input.otp, input.recoveryCode);
+    const token = await issueSession(candidate.id, db, mfaVerified);
     await db.query('DELETE FROM auth_rate_limits WHERE bucket=$1', [bucket]);
     await db.query(
       "INSERT INTO audit_events(actor_id,action,entity_type,entity_id) VALUES ($1,'customer.login','customer',$1)",
@@ -86,15 +89,15 @@ export async function loginCustomer(input: Record<string, unknown>): Promise<{ a
   });
 }
 
-export async function currentCustomer(): Promise<{ account: CustomerAccount; tokenHash: string; sessionCreatedAt: Date } | null> {
+export async function currentCustomer(): Promise<{ account: CustomerAccount; tokenHash: string; sessionCreatedAt: Date; mfaVerifiedAt: Date | null } | null> {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
-  const result = await getDatabase().query<AccountRow & { session_created_at: Date }>(
-    "SELECT s.created_at AS session_created_at,c.id,c.email,c.display_name,c.identity_status,c.email_verified_at FROM customer_sessions s JOIN customers c ON c.id=s.customer_id WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at > now()",
+  const result = await getDatabase().query<AccountRow & { session_created_at: Date; mfa_verified_at: Date | null }>(
+    "SELECT s.created_at AS session_created_at,s.mfa_verified_at,c.id,c.email,c.display_name,c.identity_status,c.email_verified_at,ma.enabled_at AS mfa_enabled_at FROM customer_sessions s JOIN customers c ON c.id=s.customer_id LEFT JOIN customer_mfa ma ON ma.customer_id=c.id WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at > now()",
     [sha(token)],
   );
   if (!result.rows[0]) return null;
-  return { account: publicAccount(result.rows[0]), tokenHash: sha(token), sessionCreatedAt: result.rows[0].session_created_at };
+  return { account: publicAccount(result.rows[0]), tokenHash: sha(token), sessionCreatedAt: result.rows[0].session_created_at, mfaVerifiedAt: result.rows[0].mfa_verified_at };
 }
 
 export async function revokeSession(tokenHash: string): Promise<void> {
@@ -105,7 +108,7 @@ export async function updateCustomerProfile(id: string, value: unknown): Promise
   const displayName = validateDisplayName(value);
   return await withTransaction(async (db) => {
     const result = await db.query<AccountRow>(
-      'UPDATE customers SET display_name=$1, updated_at=now() WHERE id=$2 RETURNING id,email,display_name,identity_status,email_verified_at',
+      'UPDATE customers SET display_name=$1, updated_at=now() WHERE id=$2 RETURNING id,email,display_name,identity_status,email_verified_at,(SELECT enabled_at FROM customer_mfa WHERE customer_id=customers.id) AS mfa_enabled_at',
       [displayName, id],
     );
     if (!result.rows[0]) throw new InputError('Account not found.', 404);

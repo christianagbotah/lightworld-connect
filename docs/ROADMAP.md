@@ -15,7 +15,8 @@
 - [x] Customer email registration, password hashing, account profile and revocable sessions.
 - [x] Email ownership verification and password recovery for isolated staging, with SMTP explicitly disabled by default.
 - [x] **Development-stage** platform/partner role isolation, verified-email gating, scoped organization reads/writes and pending-only partner creation.
-- [ ] Production MFA, device/session controls, production abuse defenses, full permission revocation UI and database-level tenant RLS.
+- [x] Development TOTP MFA enrollment, encrypted seed, one-time recovery codes, replay-resistant codes and mandatory MFA for all console roles.
+- [ ] Production MFA recovery governance/KMS rotation, device/session management, rate limiting per IP, full permission revocation UI and database-level tenant RLS.
 - [x] Explicit transactional PostgreSQL migrations; customer account session/audit transactions.
 - [x] Idempotent, authenticated, tenant-scoped **demo quote** persistence and history (no payment/order/entitlement).
 - [ ] End-to-end **real** order/payment idempotency, tenant row-level security and ledger reconciliation.

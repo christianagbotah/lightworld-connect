@@ -53,3 +53,9 @@ See ROADMAP and SECURITY. No supplier credentials, payment endpoints or real rou
 - `/console` is the authenticated operations UI. `/api/console/*` derives authorization from the current server-side session and never trusts a caller-supplied organization or role as authority. Non-platform reads use membership-scoped SQL; member assignments are transactional and audited.
 - Organization intake writes `pending` records; no site, gateway, carrier, payment, entitlement or partner settlement is activated. The public mock dashboard remains isolated at `/admin`.
 - This is application-layer tenant scoping for development. RLS with isolated database roles and formally approved admin bootstrapping/revocation, MFA and secure deployment remain mandatory production controls.
+
+## Development increment: multi-factor authentication
+- `0006_mfa` introduces `customer_mfa` (encrypted TOTP seed, enabled/pending expiry, monotonic accepted counter), `customer_mfa_recovery_codes` (only SHA-256 hashes, consumed once), and `customer_sessions.mfa_verified_at`.
+- Browser enrollment is password-confirmed and explicitly enabled by a 6-digit TOTP; subsequent logins validate the second factor inside a row-locked transaction *before* issuing a session.
+- Operations RBAC checks both the application-level role and session-level MFA confirmation. Password-only login cannot access the console when a second factor is required.
+- No hardware-backed WebAuthn/passkey flow, emergency account recovery or KMS rotation is included yet; this is a staged security improvement and not a production-completeness claim.

@@ -53,6 +53,9 @@ export async function requireConsolePrincipal({ mutation = false }: { mutation?:
   if (!current.account.emailVerified) {
     throw new InputError('Confirm your email before accessing organization operations.', 403);
   }
+  if (!current.account.mfaEnabled || !current.mfaVerifiedAt) {
+    throw new InputError('An authenticator is required. Set up MFA in My Account, then sign in again.', 403);
+  }
   const db = getDatabase();
   const [staff, memberships] = await Promise.all([
     db.query(
