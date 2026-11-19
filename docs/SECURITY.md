@@ -120,3 +120,8 @@ This repository is an **unconnected demo**. It is not permitted to accept real c
 - PostgreSQL enforces unique NAS identifiers. Duplicate proposals return a conflict, writes audit the actor and owning organization, and bounded site/gateway counts prevent unlimited application-level submissions.
 - The restricted tenant-reader role has explicit `SELECT` grants to sites and gateways only, with existing per-session RLS. No network authentication keys are ever exposed through the new endpoints.
 - These inventory operations do not connect any router, authorize a RADIUS session, credit a payment or create customer entitlements. Real network provisioning still requires isolated hardware lab and independent security approvals.
+
+### Network inventory text normalization hardening (increment 0015)
+- Site names, street addresses, region names and gateway display labels reject raw C0/C1 controls, bidirectional formatting marks, zero-width controls and byte-order marks **before** trimming or whitespace normalization. This prevents leading/trailing marks and embedded newlines from disappearing during normalization while entering audit-visible equipment identities.
+- Ordinary spaces remain supported; consecutive spaces are folded after the raw control-character check. Gateway NAS IDs continue to use a strict ASCII identifier allowlist.
+- Regression tests cover forbidden marks at the start, middle and end of names, and gateway labels. This is input hygiene, not a substitute for tenant isolation, audit review or operator approval.

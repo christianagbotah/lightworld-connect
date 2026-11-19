@@ -2,8 +2,12 @@ import { InputError } from './auth-policy.ts';
 
 function printable(value: unknown, label: string, min: number, max: number): string {
   if (typeof value !== 'string') throw new InputError(label + ' is required.');
+  // Check raw input first: trim()/whitespace folding can erase control characters.
+  if (/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/u.test(value)) {
+    throw new InputError(label + ' must contain ' + min + ' to ' + max + ' printable characters.');
+  }
   const text = value.trim().replace(/\s+/g,' ');
-  if (text.length < min || text.length > max || /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/u.test(text)) {
+  if (text.length < min || text.length > max) {
     throw new InputError(label + ' must contain ' + min + ' to ' + max + ' printable characters.');
   }
   return text;
