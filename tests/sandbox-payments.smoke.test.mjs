@@ -6,9 +6,10 @@ import pg from 'pg';
 const origin = process.env.SMOKE_BASE_URL;
 const database = process.env.TEST_DATABASE_URL;
 const key = process.env.PAYMENT_SANDBOX_SIGNING_KEY;
+const reversalKey = process.env.PAYMENT_SANDBOX_REVERSAL_SIGNING_KEY;
 
 test('loopback signed sandbox payment lifecycle denies spoofing, double credits and mismatches', {
-  skip: !origin || !database || !key,
+  skip: !origin || !database || !key || !reversalKey,
   timeout: 120_000,
 }, async () => {
   const app = new URL(origin);
@@ -45,6 +46,17 @@ test('loopback signed sandbox payment lifecycle denies spoofing, double credits 
         'x-lwc-sandbox-signature': corruptSignature ? '0'.repeat(64) : computed,
       },
     });
+  }
+  const reversalPath='/api/internal/sandbox-payments/reversal';
+  async function sendReversal(event,{badSignature=false,stale=false,paymentKey=false}={}) {
+    const raw=JSON.stringify(event);
+    const stamp=String(Math.floor(Date.now()/1000)-(stale?901:0));
+    const signingKey=paymentKey?key:reversalKey;
+    const signature=createHmac('sha256',signingKey).update(stamp).update('.').update(raw).digest('hex');
+    return request(reversalPath,{method:'POST',payload:event,originHeader:false,headers:{
+      'x-lwc-reversal-timestamp':stamp,
+      'x-lwc-reversal-signature':badSignature?'0'.repeat(64):signature,
+    }});
   }
   async function register(label) {
     const email = 'sandbox-' + label + '-' + suffix + '@example.invalid';
@@ -197,6 +209,58 @@ test('loopback signed sandbox payment lifecycle denies spoofing, double credits 
       'DELETE FROM sandbox_test_ledger_journals WHERE id=$1',[journalId],
     ),error=>error.code==='55000');
 
+    const reversalEvent={
+      eventId:randomUUID(),originalJournalId:journalId,amountPesewas:2400,
+      currency:'GHS',reason:'Full simulated reversal after laboratory accounting verification.',
+    };
+    assert.equal((await request(reversalPath,{method:'POST',payload:reversalEvent,
+      originHeader:false})).status,401,'Unsigned reversal must fail');
+    assert.equal((await sendReversal(reversalEvent,{badSignature:true})).status,401);
+    assert.equal((await sendReversal(reversalEvent,{stale:true})).status,401);
+    assert.equal((await sendReversal(reversalEvent,{paymentKey:true})).status,401,
+      'The confirmation signing key must not authorize a reversal');
+    assert.equal((await sendReversal({...reversalEvent,reason:'short'})).status,400);
+    assert.equal((await sendReversal({...reversalEvent,amountPesewas:2300})).status,409);
+    assert.equal((await sendReversal({...reversalEvent,originalJournalId:randomUUID()})).status,404);
+
+    const concurrentReversals=await Promise.all(
+      Array.from({length:6},()=>sendReversal(reversalEvent)),
+    );
+    assert.equal(concurrentReversals.every(x=>x.status===200),true,
+      JSON.stringify(concurrentReversals));
+    assert.equal(concurrentReversals.filter(x=>!x.body.replayed).length,1);
+    assert.equal(concurrentReversals.filter(x=>x.body.replayed).length,5);
+    const reversalId=concurrentReversals[0].body.reversalId;
+    assert.equal(concurrentReversals.every(x=>x.body.reversalId===reversalId),true);
+    assert.equal(concurrentReversals[0].body.realRefund,false);
+    assert.equal(concurrentReversals[0].body.commercialPaymentAffected,false);
+    assert.equal(concurrentReversals[0].body.originalPaymentUnchanged,true);
+    assert.equal((await sendReversal({...reversalEvent,reason:reversalEvent.reason+' changed'})).status,409);
+    assert.equal((await sendReversal({...reversalEvent,eventId:randomUUID()})).status,409,
+      'One original journal permits no more than one full synthetic reversal');
+
+    const reversed=await pool.query(
+      `SELECT r.id,r.amount_pesewas,count(e.id)::int AS lines,
+        sum(e.amount_pesewas) FILTER(WHERE side='debit') AS debits,
+        sum(e.amount_pesewas) FILTER(WHERE side='credit') AS credits
+        FROM sandbox_test_reversals r JOIN sandbox_test_reversal_entries e ON e.reversal_id=r.id
+        WHERE r.original_journal_id=$1 GROUP BY r.id`,[journalId],
+    );
+    assert.equal(reversed.rowCount,1);
+    assert.equal(reversed.rows[0].lines,2);
+    assert.equal(reversed.rows[0].amount_pesewas,'2400');
+    assert.equal(reversed.rows[0].debits,'2400');
+    assert.equal(reversed.rows[0].credits,'2400');
+    assert.equal((await pool.query('SELECT status FROM sandbox_payment_intents WHERE id=$1',
+      [intentId])).rows[0].status,'test_confirmed','The original audit fact remains confirmed');
+    await assert.rejects(pool.query(
+      'DELETE FROM sandbox_test_reversals WHERE id=$1',[reversalId],
+    ),e=>e.code==='55000');
+    await assert.rejects(pool.query(
+      'UPDATE sandbox_test_reversal_entries SET amount_pesewas=1 WHERE reversal_id=$1',
+      [reversalId],
+    ),e=>e.code==='55000');
+
     const contradiction = await callback({
       ...event, eventId: randomUUID(), result: 'rejected',
       providerReference: 'test_'+randomUUID().replaceAll('-',''),
@@ -250,6 +314,9 @@ test('loopback signed sandbox payment lifecycle denies spoofing, double credits 
     const reusedEvent=await callback({...event,intentId:rejectedIntentId});
     assert.equal(reusedEvent.status,409,'Global sandbox event UUID must not be reusable across intents.');
 
+    assert.equal((await sendReversal({
+      ...reversalEvent,eventId:randomUUID(),originalJournalId:randomUUID(),
+    })).status,404);
     const noRejectedJournal=await pool.query(
       'SELECT count(*)::int AS count FROM sandbox_test_ledger_journals WHERE intent_id=$1',
       [rejectedIntentId],

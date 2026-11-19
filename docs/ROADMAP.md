@@ -89,3 +89,6 @@
 - [ ] Commercial payment: contracted provider checkout, authenticated callbacks, safeguarded real financial ledger, refunds/disputes, independently reconciled merchant statements and security/compliance sign-off
 
 - [x] Synthetic checkout source immutability: append-only callback events, locked quote/amount and irreversible final states (migration 0017)
+
+- [x] Development: separately signed full **synthetic reversal**, immutable inverse double-entry journal, event/source-level concurrency protections, no historical rewrite and extended CI-only net-ledger reconciliation
+- [ ] Commercial payments: genuine provider refund/reversal endpoints, approval governance, partial refunds, chargebacks, tax/accounting treatment and merchant-statement-based reconciliation with independent audit

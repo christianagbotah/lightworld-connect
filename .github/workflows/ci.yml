@@ -83,6 +83,7 @@ jobs:
           PAYMENT_SANDBOX_ENABLED: 'yes'
           PAYMENT_SANDBOX_LOOPBACK_ONLY: 'yes'
           PAYMENT_SANDBOX_SIGNING_KEY: 'ci_internal_sandbox_test_signing_key_not_for_prod_2026'
+          PAYMENT_SANDBOX_REVERSAL_SIGNING_KEY: 'ci_internal_reversal_test_signing_key_not_for_prod_2026'
           WIFI_LAB_ACCOUNTING_ENABLED: 'yes'
           WIFI_LAB_ACCOUNTING_SIGNING_KEY: 'ci_internal_wifi_accounting_lab_only_signing_key_2026'
           MFA_ENCRYPTION_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' # CI-only test key, never use in production

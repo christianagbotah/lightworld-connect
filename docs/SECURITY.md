@@ -182,3 +182,10 @@ database privilege audit.
   application database owner; the existing journal remains balanced and auditable.
 - The simulator is not an actual merchant ledger. Data retention, GDPR/Act 843
   requests, real refunds and provider reconciliation require independent controls.
+
+### Standalone signed synthetic reversal / compensating journal (increment 0018)
+- Separate 32+ character HMAC signing key, loopback-only origin, signed exact raw-body timestamp, bounded payload size, UUID/amount/currency/reason checks.
+- The original synthetic payment, ledger and event records remain append-only. Synthetic reversals use dedicated append-only tables with their own two-entry opposite journal and deferred commit-time balance and source checks.
+- Transaction-scoped event-ID and journal-ID locks prevent duplicate credits and inconsistent concurrency, preserving deterministic same-event replays and refusing different-event second reversals.
+- CI exercises unsigned, stale, payment-key-signed, mismatched, duplicate, concurrent, conflicting and forged synthetic reversal attempts, original-payment immutability and double-entry equality. CI-only reconciliation also verifies the synthetic net clearing and customer credit totals.
+- No genuine funds, refunds, live provider callbacks, customer entitlements, telecom sessions or merchant settlement are touched. Real-money reversal approval, settlement, fraud analysis, legal retention and dispute handling still need independent implementation and certification.

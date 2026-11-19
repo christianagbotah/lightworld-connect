@@ -115,3 +115,6 @@ identity/amount/currency fields. The only permitted checkout state transition is
 from awaiting to one final simulated outcome, with an immutable reference
 thereafter. This closes the gap where the journal itself was append-only but
 its synthetic source event or checkout could be rewritten.
+
+## Increment 0018 — full compensating internal test reversal
+A separate loopback-signed internal endpoint accepts a full, exact-amount reversal request against an already confirmed test-ledger journal. The service serializes globally unique reversal event IDs and original-journal IDs under transaction advisory locks, checks the original source, and writes an immutable two-line inverse accounting record. A deferred database constraint verifies correct source/amount/currency, permitted directions and equal debit/credit totals at COMMIT. The original confirmation never changes; `test_reversed` is represented by the existence of the unique compensating reversal, not by mutating the original test payment. CI reconciles gross and net synthetic balances. There are no external refund, merchant settlement or network effects.

@@ -28,6 +28,18 @@ if (!target || !['127.0.0.1','localhost'].includes(target.hostname)
         LEFT JOIN sandbox_payment_intents i ON i.id=j.intent_id
         LEFT JOIN sandbox_payment_events ev ON ev.id=j.sandbox_event_id
         GROUP BY j.id,i.id,ev.id
+      ), reversal_line_status AS (
+        SELECT r.id,r.amount_pesewas,r.currency,
+          j.amount_pesewas AS original_amount,j.currency AS original_currency,
+          i.status AS original_status,
+          count(e.id)::int AS line_count,
+          coalesce(sum(e.amount_pesewas) FILTER(WHERE e.side='debit'),0)::bigint AS debits,
+          coalesce(sum(e.amount_pesewas) FILTER(WHERE e.side='credit'),0)::bigint AS credits
+        FROM sandbox_test_reversals r
+        LEFT JOIN sandbox_test_ledger_journals j ON j.id=r.original_journal_id
+        LEFT JOIN sandbox_payment_intents i ON i.id=j.intent_id
+        LEFT JOIN sandbox_test_reversal_entries e ON e.reversal_id=r.id
+        GROUP BY r.id,j.id,i.id
       )
       SELECT
         (SELECT count(*) FROM sandbox_payment_intents WHERE status='test_confirmed')::int AS test_confirmed,
@@ -48,15 +60,42 @@ if (!target || !['127.0.0.1','localhost'].includes(target.hostname)
         (SELECT coalesce(sum(amount_pesewas),0)::text
           FROM sandbox_test_ledger_entries WHERE side='debit') AS debit_pesewas,
         (SELECT coalesce(sum(amount_pesewas),0)::text
-          FROM sandbox_test_ledger_entries WHERE side='credit') AS credit_pesewas
+          FROM sandbox_test_ledger_entries WHERE side='credit') AS credit_pesewas,
+        (SELECT count(*)::int FROM sandbox_test_reversals) AS reversals,
+        (SELECT count(*)::int FROM reversal_line_status
+         WHERE line_count<>2 OR debits<>credits OR debits<>amount_pesewas
+           OR original_amount IS DISTINCT FROM amount_pesewas
+           OR original_currency IS DISTINCT FROM currency
+           OR original_status IS DISTINCT FROM 'test_confirmed') AS invalid_reversals,
+        (SELECT coalesce(sum(amount_pesewas),0)::text FROM sandbox_test_reversal_entries
+         WHERE side='debit') AS reversal_debits,
+        (SELECT coalesce(sum(amount_pesewas),0)::text FROM sandbox_test_reversal_entries
+         WHERE side='credit') AS reversal_credits
     `);
     const report=result.rows[0];
     // Never expose per-customer, provider-reference or credential data.
     console.log(JSON.stringify({testOnly:true,liveMoney:false,...report}));
+    const grossDebits=BigInt(report.debit_pesewas);
+    const grossCredits=BigInt(report.credit_pesewas);
+    const reversalDebits=BigInt(report.reversal_debits);
+    const reversalCredits=BigInt(report.reversal_credits);
+    const netClearing=grossDebits-reversalCredits;
+    const netCustomerCredit=grossCredits-reversalDebits;
+    // Report amounts as decimal strings only; never use floating-point money.
+    const net={
+      net_clearing_pesewas:netClearing.toString(),
+      net_customer_credit_pesewas:netCustomerCredit.toString(),
+    };
+    console.log(JSON.stringify({testOnly:true,net}));
     if(report.missing_confirmed_journals!==0
       || report.unbalanced_journals!==0 || report.invalid_source_journals!==0
+      || report.invalid_reversals!==0
       || report.journals!==report.test_confirmed
-      || report.debit_pesewas!==report.credit_pesewas) {
+      || report.reversals>report.journals
+      || report.debit_pesewas!==report.credit_pesewas
+      || report.reversal_debits!==report.reversal_credits
+      || netClearing<0n || netCustomerCredit<0n
+      || netClearing!==netCustomerCredit) {
       console.error('Internal test ledger reconciliation FAILED.');
       process.exitCode=1;
     } else {
