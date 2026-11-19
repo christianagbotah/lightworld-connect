@@ -21,7 +21,7 @@ export function validateSandboxReversal(payload: Record<string,unknown>): Signed
   if (typeof payload.reason !== 'string'
     || payload.reason !== payload.reason.trim()
     || payload.reason.length < 12 || payload.reason.length > 240
-    || /[\u0000-\u001f\u007f-\u009f\p{Cf}\p{Cs}]/u.test(payload.reason)) {
+    || /[\u0000-\u001f\u007f-\u009f\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(payload.reason)) {
     throw new InputError('A 12–240 character printable synthetic reversal reason is required.');
   }
   return {
