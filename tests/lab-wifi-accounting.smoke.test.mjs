@@ -62,6 +62,23 @@ test('signed internal Wi-Fi lab accounting is durable, monotonic and non-commerc
     assert.equal(replay.data.replayed,true);
     assert.equal((await post({...start,inputOctets:9})).status,409);
 
+    // Concurrent duplicates must be safe, and a globally reused event ID
+    // must be rejected even when a second gateway owns the incoming record.
+    const secondGateway=randomUUID();
+    await pool.query(`INSERT INTO gateways(id,site_id,radius_nas_id,status)
+      VALUES ($1,$2,$3,'proposed')`,[secondGateway,site,'lab-nas-'+randomUUID()]);
+    const parallel=event(1,'start',0,0);
+    const concurrent=await Promise.all(Array.from({length:6},()=>post(parallel)));
+    assert.equal(concurrent.every(x=>x.status===200),true,JSON.stringify(concurrent));
+    assert.equal(concurrent.filter(x=>!x.data.replayed).length,1);
+    assert.equal(concurrent.filter(x=>x.data.replayed).length,5);
+    const foreign=await post({...parallel,gatewayId:secondGateway});
+    assert.equal(foreign.status,409,JSON.stringify(foreign));
+    const foreignSession=await pool.query(
+      'SELECT count(*)::int AS count FROM lab_wifi_accounting_sessions WHERE gateway_id=$1',
+      [secondGateway]);
+    assert.equal(foreignSession.rows[0].count,0);
+
     const interim=event(2,'interim',1000,2000);
     const progress=await post(interim);
     assert.equal(progress.status,200);
@@ -94,7 +111,7 @@ test('signed internal Wi-Fi lab accounting is durable, monotonic and non-commerc
     assert.equal(Number(history.rows[0].output_octets),2500);
     const eventCount=await pool.query(
       'SELECT count(*)::int AS count FROM lab_wifi_accounting_events WHERE gateway_id=$1',[gateway]);
-    assert.equal(eventCount.rows[0].count,8);
+    assert.equal(eventCount.rows[0].count,9);
     const commercial=await pool.query(
       'SELECT (SELECT count(*)::int FROM wifi_sessions WHERE gateway_id=$1) AS sessions,'+
       ' (SELECT count(*)::int FROM entitlements) AS entitlements,'+

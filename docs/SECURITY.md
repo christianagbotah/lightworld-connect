@@ -142,3 +142,9 @@ This repository is an **unconnected demo**. It is not permitted to accept real c
 - Synthetic sessions accept only a documentation-reviewed site's proposed gateway; database row locks, immutable unique event IDs and per-session sequence/counter checks prevent duplicate, stale and regressing usage updates.
 - Laboratory event and session tables are separate from commercial entitlements, sessions, orders and payment records. They have no grants for customer/partner reader roles and never activate a network or bill a subscriber.
 - Real deployment still requires NAS-specific shared secrets or mutual authentication, network-level firewall protection, proper RADIUS authenticators/retransmission handling, 64-bit counter wrap management, robust time/quotas, device disconnect tests and independent validation before any billable use.
+
+- Lab accounting event UUIDs are globally unique across gateways. A transaction-scoped
+  advisory lock keyed by event UUID serializes simultaneous cross-gateway submissions,
+  allowing a conflicting payload to return a deterministic HTTP 409 rather than a
+  raw uniqueness exception. The database unique constraint remains authoritative;
+  hash collisions can only delay independent lab events, not admit duplicates.

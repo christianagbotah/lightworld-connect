@@ -192,3 +192,9 @@ A local test client submits JSON with UUID `eventId` and `gatewayId`, safe `sess
 Only **proposed MikroTik gateways at documentation-approved sites** can receive synthetic lab messages. A gateway-level database lock serializes events. Each event ID is immutable and idempotent; out-of-order records, counter regressions, invalid starts and messages after a terminal stop are persisted with an explicit decision but cannot corrupt session state. Lab sessions track cumulative counters and terminal state, never creating or modifying `wifi_sessions`, `entitlements`, `orders` or `payment_events`. The lab schema is separate and has no grants to partner or customer roles.
 
 These are internal simulation semantics; **real RADIUS Accounting-Request handling will require protocol-correct authenticators, duplicate semantics, network security and vendor-specific octet wrap/gigaword behavior verified against current official specifications and real MikroTik/FreeRADIUS lab hardware**. The CI end-to-end suite signs synthetic events, tests duplicate and conflicting IDs, missing/forged signatures, session ordering and monotonic counters, final stop behavior, site suspension and lack of commercial side effects.
+
+Lab accounting concurrency regression: the HTTP suite concurrently submits six
+copies of the same signed event, verifies one insert and five idempotent replays,
+and rejects reuse of that event ID from a different proposed gateway with HTTP
+409 and no second session. This covers a cross-gateway race that the per-gateway
+row lock alone cannot serialize.

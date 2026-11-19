@@ -40,6 +40,13 @@ export async function recordLabWifiAccounting(
       [event.gatewayId],
     );
     if (!gateway.rowCount) throw new InputError('Lab gateway must belong to a reviewed site and remain proposed.',404);
+    // A globally unique event ID can arrive concurrently from DIFFERENT gateways.
+    // The gateway lock above cannot serialize those requests. Serialize by event ID
+    // before checking the inbox, so a conflicting retry returns a deterministic 409
+    // instead of leaking a database uniqueness error as an HTTP 503.
+    // Hash collisions only serialize unrelated events; uniqueness still comes from
+    // the table's UUID constraint, not the advisory-lock hash.
+    await db.query('SELECT pg_advisory_xact_lock(77120614, hashtext($1::text))', [event.eventId]);
     const existingEvent=await db.query<EventRow>(
       'SELECT payload_hash,decision FROM lab_wifi_accounting_events WHERE external_event_id=$1',
       [event.eventId],
