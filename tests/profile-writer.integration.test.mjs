@@ -32,8 +32,28 @@ test('profile writer has only a scoped procedure, audits updates, and rejects re
       `SELECT current_user AS actual,session_user AS login,
         has_table_privilege(current_user,'public.customers','SELECT') AS can_read,
         has_table_privilege(current_user,'public.customers','UPDATE') AS can_update,
+        current_setting('row_security') AS row_security,
+        (SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+         WHERE n.nspname='public' AND c.relname=ANY($1::text[])
+         AND c.relowner=current_user::regrole) AS owned_count,
+        (SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+         WHERE n.nspname='public' AND c.relname=ANY($1::text[])
+         AND pg_has_role(current_user,c.relowner,'MEMBER')) AS owner_memberships,
+        (SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+         WHERE n.nspname='public' AND c.relname=ANY($1::text[])
+         AND (has_table_privilege(current_user,c.oid,'INSERT') OR
+              has_table_privilege(current_user,c.oid,'UPDATE') OR
+              has_table_privilege(current_user,c.oid,'DELETE') OR
+              has_table_privilege(current_user,c.oid,'TRUNCATE'))) AS forbidden_dml_count,
         has_table_privilege(current_user,'public.customer_sessions','SELECT') AS can_read_sessions,
         has_function_privilege(current_user,'public.lwc_update_customer_display_name(text,text)','EXECUTE') AS can_execute`,
+      [['customers','customer_sessions','customer_credentials','customer_mfa',
+        'orders','entitlements','organization_memberships','platform_staff','audit_events',
+        'organizations','organization_contacts','sites','gateways','plans','suppliers',
+        'customer_devices','demo_customer_quotes','sandbox_payment_intents',
+        'sandbox_payment_events','payment_events','provider_operations','wifi_sessions',
+        'partner_settlements','outbox_messages','pilot_site_review_events',
+        'lab_wifi_accounting_events','lab_wifi_accounting_sessions']],
     );
     assert.equal(role.rows[0].actual,process.env.LWC_PROFILE_WRITER_ROLE);
     assert.equal(role.rows[0].login,process.env.LWC_PROFILE_WRITER_ROLE);
@@ -41,8 +61,15 @@ test('profile writer has only a scoped procedure, audits updates, and rejects re
     assert.equal(role.rows[0].can_update,false);
     assert.equal(role.rows[0].can_read_sessions,false);
     assert.equal(role.rows[0].can_execute,true);
+    assert.equal(role.rows[0].row_security,'on');
+    assert.equal(role.rows[0].owned_count,0);
+    assert.equal(role.rows[0].owner_memberships,0);
+    assert.equal(role.rows[0].forbidden_dml_count,0);
     await assert.rejects(writer.query('SET ROLE lwc_ci'),e=>e.code==='42501');
     await assert.rejects(writer.query('SELECT email FROM customers'),e=>e.code==='42501');
+    await assert.rejects(writer.query('INSERT INTO audit_events(action,entity_type) VALUES ($1,$2)',
+      ['forbidden','customer']),e=>e.code==='42501');
+    await assert.rejects(writer.query('DELETE FROM lab_wifi_accounting_events'),e=>e.code==='42501');
     await assert.rejects(writer.query("UPDATE customers SET identity_status='verified'"),e=>e.code==='42501');
     await assert.rejects(writer.query('SELECT * FROM public.lwc_update_customer_display_name($1,$2)',
       ['a'.repeat(64),'Attack Name']),e=>e.code==='28000');

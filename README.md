@@ -198,3 +198,8 @@ copies of the same signed event, verifies one insert and five idempotent replays
 and rejects reuse of that event ID from a different proposed gateway with HTTP
 409 and no second session. This covers a cross-gateway race that the per-gateway
 row lock alone cannot serialize.
+
+- Profile-writer defense in depth: dedicated PostgreSQL LOGIN checks include
+  `row_security=on`, no sensitive table ownership or inherited owner membership,
+  and no direct DML grants across customer, finance, Wi-Fi and audit tables.
+  CI checks the restricted login against real PostgreSQL permissions.

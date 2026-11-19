@@ -45,12 +45,24 @@ export async function updateProfileThroughRestrictedWriter(
     const status = await client.query<{
       actual_role:string; login_role:string;
       superuser:boolean; bypass_rls:boolean; create_role:boolean;
-      create_db:boolean; owner_memberships:string;
+      create_db:boolean; row_security:string; owner_memberships:string;
+      owned_table_count:string; forbidden_dml_count:string;
       can_update:boolean; can_read_sessions:boolean; can_run:boolean;
     }>(`
       SELECT current_user AS actual_role, session_user AS login_role,
         r.rolsuper AS superuser, r.rolbypassrls AS bypass_rls,
         r.rolcreaterole AS create_role, r.rolcreatedb AS create_db,
+        current_setting('row_security') AS row_security,
+        (SELECT count(*)::text FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+         WHERE n.nspname='public' AND c.relname = ANY($1::text[])
+           AND c.relowner=current_user::regrole) AS owned_table_count,
+        (SELECT count(*)::text FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+         WHERE n.nspname='public' AND c.relname = ANY($1::text[])
+           AND c.relkind IN ('r','p') AND
+           (has_table_privilege(current_user,c.oid,'INSERT') OR
+            has_table_privilege(current_user,c.oid,'UPDATE') OR
+            has_table_privilege(current_user,c.oid,'DELETE') OR
+            has_table_privilege(current_user,c.oid,'TRUNCATE'))) AS forbidden_dml_count,
         (SELECT count(*)::text FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
          WHERE n.nspname='public' AND c.relname = ANY($1::text[])
            AND pg_has_role(current_user,c.relowner,'MEMBER')) AS owner_memberships,
@@ -60,13 +72,21 @@ export async function updateProfileThroughRestrictedWriter(
           'public.lwc_update_customer_display_name(text,text)','EXECUTE') AS can_run
       FROM pg_roles r WHERE r.rolname=current_user
     `, [['customers','customer_sessions','customer_credentials','customer_mfa',
-      'orders','entitlements','organization_memberships','platform_staff','audit_events']]);
+      'orders','entitlements','organization_memberships','platform_staff','audit_events',
+      'organizations','organization_contacts','sites','gateways','plans','suppliers',
+      'customer_devices','demo_customer_quotes','sandbox_payment_intents',
+      'sandbox_payment_events','payment_events','provider_operations','wifi_sessions',
+      'partner_settlements','outbox_messages','pilot_site_review_events',
+      'lab_wifi_accounting_events','lab_wifi_accounting_sessions']]);
     const permitted = status.rows[0];
     const expected = process.env.LWC_PROFILE_WRITER_ROLE;
     if (!permitted || permitted.actual_role !== expected ||
         permitted.login_role !== expected || permitted.superuser ||
         permitted.bypass_rls || permitted.create_role || permitted.create_db ||
-        Number(permitted.owner_memberships) > 0 || permitted.can_update ||
+        permitted.row_security !== 'on' ||
+        Number(permitted.owned_table_count) > 0 ||
+        Number(permitted.owner_memberships) > 0 ||
+        Number(permitted.forbidden_dml_count) > 0 || permitted.can_update ||
         permitted.can_read_sessions || !permitted.can_run) {
       throw new Error('Configured profile writer has unsafe privileges.');
     }

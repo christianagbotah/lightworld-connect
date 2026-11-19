@@ -148,3 +148,14 @@ This repository is an **unconnected demo**. It is not permitted to accept real c
   allowing a conflicting payload to return a deterministic HTTP 409 rather than a
   raw uniqueness exception. The database unique constraint remains authoritative;
   hash collisions can only delay independent lab events, not admit duplicates.
+
+### Profile writer restricted role (privilege regression)
+The profile writer fails closed if the authenticated PostgreSQL login is a superuser,
+can bypass RLS, can create roles/databases, has `row_security` disabled, owns or
+inherits ownership of sensitive tables, or has direct INSERT/UPDATE/DELETE/TRUNCATE
+privileges on any of the enumerated customer, network, finance, audit or lab tables.
+Only the reviewed `lwc_update_customer_display_name` security-definer procedure
+is allowed for this role. CI verifies the owner and DML boundaries against a
+disposable non-owner login, including attempts to insert audit events and delete
+lab accounting records. This does not replace a full independent production
+database privilege audit.
