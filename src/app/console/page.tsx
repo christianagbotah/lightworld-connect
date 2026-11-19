@@ -26,10 +26,17 @@ type PilotGateway = {
   id: string; siteId: string; nasId: string; gatewayType: string; publicLabel: string | null;
   status: string; createdAt: string;
 };
+type PilotReviewState = 'pending' | 'approved' | 'suspended';
+type SiteReviewEvent = {
+  id: string; priorStatus: PilotReviewState; newStatus: PilotReviewState;
+  note: string; version: number; reviewedAt: string;
+};
 type PilotSite = {
   id: string; organizationId: string; name: string; addressText: string; region: string;
   countryCode: string; latitude: number | null; longitude: number | null;
-  approvalStatus: string; createdAt: string; gateways: PilotGateway[];
+  approvalStatus: PilotReviewState; createdAt: string; gateways: PilotGateway[];
+  reviewedAt: string | null; reviewNote: string | null; reviewVersion: number;
+  reviewHistory: SiteReviewEvent[];
 };
 type JsonResult = {
   error?: string; principal?: Principal; organizations?: Organization[];
@@ -60,6 +67,10 @@ export default function OperationsConsole() {
   const [loadingPilotSites, setLoadingPilotSites] = useState(false);
   const [savingSite, setSavingSite] = useState(false);
   const [savingGateway, setSavingGateway] = useState(false);
+  const [reviewSite, setReviewSite] = useState<PilotSite | null>(null);
+  const [reviewDecision, setReviewDecision] = useState<PilotReviewState>('approved');
+  const [reviewNote, setReviewNote] = useState('');
+  const [savingReview, setSavingReview] = useState(false);
   const [siteForm, setSiteForm] = useState({
     name: '', addressText: '', region: '', countryCode: 'GH', latitude: '', longitude: '',
   });
@@ -197,6 +208,40 @@ export default function OperationsConsole() {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to register pilot site.');
     } finally { setSavingSite(false); }
+  }
+
+  function openSiteReview(site: PilotSite) {
+    setReviewSite(site);
+    setReviewDecision(site.approvalStatus === 'suspended' ? 'pending'
+      : site.approvalStatus === 'pending' ? 'approved' : 'suspended');
+    setReviewNote('');
+    setError('');
+  }
+  async function submitSiteReview(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selected || !reviewSite || !principal?.platformAdmin) return;
+    setSavingReview(true);
+    setError('');
+    setNotice('');
+    try {
+      await getJson(
+        '/api/console/organizations/' + encodeURIComponent(selected.id) +
+        '/sites/' + encodeURIComponent(reviewSite.id) + '/review', {
+          method:'PATCH', headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({
+            expectedStatus:reviewSite.approvalStatus,status:reviewDecision,note:reviewNote,
+          }),
+        },
+      );
+      await refreshPilotSites(selected.id);
+      setReviewSite(null);
+      setNotice(reviewSite.name + ': documentation marked ' + reviewDecision +
+        '. No gateway or customer Wi-Fi service was activated.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to save site review.');
+    } finally {
+      setSavingReview(false);
+    }
   }
 
   async function registerPilotGateway(event: FormEvent<HTMLFormElement>) {
@@ -388,6 +433,23 @@ export default function OperationsConsole() {
                               {site.latitude !== null && site.longitude !== null && (
                                 <small>Coordinates: {site.latitude.toFixed(6)}, {site.longitude.toFixed(6)}</small>
                               )}
+                              {site.reviewedAt && <div className="console-site-review-note">
+                                <strong>Latest field-survey review · {new Date(site.reviewedAt).toLocaleDateString()}</strong>
+                                <span>{site.reviewNote}</span>
+                              </div>}
+                              {site.reviewHistory.length > 0 && <details className="console-site-review-history">
+                                <summary>Review history ({site.reviewVersion})</summary>
+                                <ol>{site.reviewHistory.map(entry => (
+                                  <li key={entry.id}>
+                                    <strong>{entry.priorStatus} → {entry.newStatus}</strong>
+                                    <small>{new Date(entry.reviewedAt).toLocaleString()}</small>
+                                    <span>{entry.note}</span>
+                                  </li>
+                                ))}</ol>
+                              </details>}
+                              {principal.platformAdmin && <button type="button"
+                                className="console-small-button" disabled={!principal.recentlyAuthenticated || savingReview}
+                                onClick={() => openSiteReview(site)}>Review site documentation</button>}
                               <div className="console-gateway-list">
                                 {site.gateways.length === 0 && <span className="console-pilot-empty">
                                   No gateways proposed yet</span>}
@@ -501,6 +563,44 @@ export default function OperationsConsole() {
                     </>
                   )}
                 </section>
+              </div>
+            )}
+            {reviewSite && (
+              <div className="console-dialog-backdrop" role="presentation"
+                onMouseDown={event => { if (event.target === event.currentTarget && !savingReview) setReviewSite(null); }}>
+                <form className="console-dialog console-site-review-dialog" role="dialog"
+                  aria-modal="true" aria-labelledby="site-review-heading" onSubmit={submitSiteReview}>
+                  <h2 id="site-review-heading">Review site documentation</h2>
+                  <p><strong>{reviewSite.name}</strong> · Current: {reviewSite.approvalStatus}.
+                    This decision reviews the field-survey record only. It cannot pair a router
+                    or activate customer Wi-Fi service.</p>
+                  <label>Review decision
+                    <select value={reviewDecision}
+                      onChange={event => setReviewDecision(event.target.value as PilotReviewState)}>
+                      {reviewSite.approvalStatus === 'pending' && <>
+                        <option value="approved">Approve documentation</option>
+                        <option value="suspended">Suspend site</option>
+                      </>}
+                      {reviewSite.approvalStatus === 'approved' &&
+                        <option value="suspended">Suspend site</option>}
+                      {reviewSite.approvalStatus === 'suspended' &&
+                        <option value="pending">Return to pending review</option>}
+                    </select>
+                  </label>
+                  <label>Review note (required)
+                    <textarea required minLength={12} maxLength={500} rows={4}
+                      value={reviewNote} onChange={event => setReviewNote(event.target.value)}
+                      placeholder="Document the site inspection or reason for this decision"/>
+                  </label>
+                  <div className="console-dialog-actions">
+                    <button type="button" className="console-small-button"
+                      disabled={savingReview} onClick={() => setReviewSite(null)}>Cancel</button>
+                    <button type="submit" className="console-action"
+                      disabled={savingReview || !principal.recentlyAuthenticated}>
+                      {savingReview ? 'Recording…' : 'Record review'}
+                    </button>
+                  </div>
+                </form>
               </div>
             )}
             {memberPendingRevocation && (

@@ -125,3 +125,10 @@ This repository is an **unconnected demo**. It is not permitted to accept real c
 - Site names, street addresses, region names and gateway display labels reject raw C0/C1 controls, bidirectional formatting marks, zero-width controls and byte-order marks **before** trimming or whitespace normalization. This prevents leading/trailing marks and embedded newlines from disappearing during normalization while entering audit-visible equipment identities.
 - Ordinary spaces remain supported; consecutive spaces are folded after the raw control-character check. Gateway NAS IDs continue to use a strict ASCII identifier allowlist.
 - Regression tests cover forbidden marks at the start, middle and end of names, and gateway labels. This is input hygiene, not a substitute for tenant isolation, audit review or operator approval.
+
+### Reviewed Wi-Fi site lifecycle (increment 0013)
+- Only active platform administrators may approve/suspend/reopen field-survey documentation. Actions require MFA-verified recent authentication and same-origin requests, and re-validate staff privileges inside the locked transaction.
+- Site states are a finite transition graph; optimistic expected-status checks reject stale updates. Decisions are recorded in an append-only API history plus the existing audit_events table, with version per site and 12–500-character validated review reason.
+- The review event history is protected by PostgreSQL SELECT-only tenant RLS through its parent site. The disposable CI tenant reader receives SELECT but no event-table writes.
+- Approving a site never changes gateway status, creates VPN or RADIUS secrets, activates networks, provisions entitlements or authorizes payments. This documented non-activation invariant is enforced by HTTP regression tests.
+- **Production blocker:** actual gateway commissioning must have independent installation verification, mutual authentication, secret rotation, hardware inventory attestation, telemetry, quota and disconnect procedures.

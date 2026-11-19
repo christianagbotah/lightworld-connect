@@ -350,6 +350,81 @@ test('console roles prevent self-escalation, cross-partner access and live activ
     assert.equal(gatewayViewer.status,200,JSON.stringify(gatewayViewer.body));
     assert.equal(gatewayViewer.body.sites.find(s=>s.id===siteOne).gateways.length,1);
     assert.equal(gatewayViewer.body.sites.find(s=>s.id===siteOne).gateways[0].status,'proposed');
+    // Platform-only field-survey review; approval is documentation-only.
+    // It MUST NOT activate an unpaired MikroTik gateway or issue credentials.
+    const reviewPath=(orgId,sid)=>sitesPath(orgId)+'/'+sid+'/review';
+    const reviewNote='Physical location, power and installation access checked by platform team.';
+    const review=(cookie,orgId,sid,expectedStatus,status,note=reviewNote,includeOrigin=true)=>
+      request(reviewPath(orgId,sid),{
+        method:'PATCH',cookie,data:{expectedStatus,status,note},includeOrigin,
+      });
+    assert.equal((await review(undefined,orgOne,siteOne,'pending','approved')).status,401);
+    assert.equal((await review(viewer.cookie,orgOne,siteOne,'pending','approved')).status,403);
+    assert.equal((await review(manager.cookie,orgOne,siteOne,'pending','approved')).status,403);
+    assert.equal((await review(admin.cookie,orgTwo,siteOne,'pending','approved')).status,404);
+    assert.equal((await review(admin.cookie,orgOne,siteOne,'pending','approved',reviewNote,false)).status,403);
+    assert.equal((await review(admin.cookie,orgOne,siteOne,'pending','approved','short')).status,400);
+    assert.equal((await review(admin.cookie,orgOne,siteOne,'suspended','approved')).status,409);
+    assert.equal((await review(admin.cookie,orgOne,siteOne,'pending','active')).status,400);
+
+    const approvedReview=await review(admin.cookie,orgOne,siteOne,'pending','approved');
+    assert.equal(approvedReview.status,200,JSON.stringify(approvedReview.body));
+    assert.equal(approvedReview.body.site.approvalStatus,'approved');
+    assert.equal(approvedReview.body.site.reviewVersion,1);
+    assert.equal(approvedReview.body.site.reviewNote,reviewNote);
+    assert.equal(approvedReview.body.documentationOnly,true);
+    assert.equal(approvedReview.body.live,false);
+    assert.equal(approvedReview.body.gatewayPaired,false);
+    assert.equal(approvedReview.body.networkActivated,false);
+    assert.equal(approvedReview.body.entitlementIssued,false);
+    assert.equal((await review(admin.cookie,orgOne,siteOne,'pending','suspended')).status,409);
+    const duplicateReview=await review(admin.cookie,orgOne,siteOne,'approved','approved');
+    assert.equal(duplicateReview.status,200);
+    assert.equal(duplicateReview.body.unchanged,true);
+    assert.equal(duplicateReview.body.site.reviewVersion,1);
+
+    const afterApproval=await request(sitesPath(orgOne),{cookie:viewer.cookie});
+    assert.equal(afterApproval.status,200,JSON.stringify(afterApproval.body));
+    const approvedSite=afterApproval.body.sites.find(site=>site.id===siteOne);
+    assert.equal(approvedSite.approvalStatus,'approved');
+    assert.equal(approvedSite.reviewHistory.length,1);
+    assert.equal(approvedSite.reviewHistory[0].newStatus,'approved');
+    assert.equal(approvedSite.gateways[0].status,'proposed');
+
+    const suspendedReview=await review(admin.cookie,orgOne,siteOne,'approved','suspended');
+    assert.equal(suspendedReview.status,200);
+    assert.equal(suspendedReview.body.site.approvalStatus,'suspended');
+    assert.equal(suspendedReview.body.site.reviewVersion,2);
+    assert.equal((await request(gatewayPath(orgOne,siteOne),{
+      method:'POST',cookie:manager.cookie,data:{
+        nasId:'new-nas-'+randomUUID(),publicLabel:'Blocked on suspended site',
+      },
+    })).status,403,'Suspended sites may not receive further gateway proposals.');
+    assert.equal((await review(admin.cookie,orgOne,siteOne,'suspended','approved')).status,409);
+    const reopenedReview=await review(admin.cookie,orgOne,siteOne,'suspended','pending');
+    assert.equal(reopenedReview.status,200);
+    assert.equal(reopenedReview.body.site.approvalStatus,'pending');
+    assert.equal(reopenedReview.body.site.reviewVersion,3);
+
+    const reviewHistory=await request(sitesPath(orgOne),{cookie:viewer.cookie});
+    const reviewedSite=reviewHistory.body.sites.find(site=>site.id===siteOne);
+    assert.deepEqual(reviewedSite.reviewHistory.map(entry=>entry.newStatus),
+      ['pending','suspended','approved']);
+    assert.equal((await request(sitesPath(orgTwo),{cookie:admin.cookie})).body.sites.length,0);
+    const reviewAudit=await pool.query(
+      "SELECT count(*)::int AS count FROM audit_events WHERE organization_id=$1 AND action='console.site.review'",
+      [orgOne],
+    );
+    assert.equal(reviewAudit.rows[0].count,3);
+    const reviewEventCount=await pool.query(
+      'SELECT count(*)::int AS count FROM pilot_site_review_events WHERE site_id=$1',[siteOne],
+    );
+    assert.equal(reviewEventCount.rows[0].count,3);
+    const neverActivated=await pool.query(
+      "SELECT count(*)::int AS count FROM gateways WHERE site_id=$1 AND status<>'proposed'",[siteOne],
+    );
+    assert.equal(neverActivated.rows[0].count,0);
+
     const siteAudit=await pool.query(
       "SELECT count(*)::int AS count FROM audit_events WHERE organization_id=$1 AND action='console.site.propose'",
       [orgOne],

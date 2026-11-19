@@ -94,3 +94,8 @@ Dedicated `LWC_TENANT_READER_DATABASE_URL` uses a standalone PostgreSQL connecti
 ## Development increment 0014 — pilot network inventory
 
 Protected partner/site controllers create only `sites.approval_status='pending'` and `gateways.status='proposed'`, with transactional role revalidation and audit. The partner reader uses the existing session-bound RLS path for listing site/gateway inventory. Proposals contain names, geography, and nonsecret NAS identifiers only; no provisioner, physical connection, payment status, VPN authentication secret or entitlements are generated.
+
+## Increment 0013 — Wi-Fi field-survey review (non-operational)
+- The approved/suspended/pending site-review state machine is separate from gateway and network activation. The change API is platform-admin-only, with row-locked authorization and an optimistic expected status to prevent stale approvals.
+- Site review metadata is persisted on sites for efficient listings and each material transition writes a uniquely versioned `pilot_site_review_events` record and audit event in the same transaction.
+- The restricted tenant reader can view its partner's review history through a SELECT-only RLS policy linked to the parent site. No route grants direct record editing or access to live network equipment.

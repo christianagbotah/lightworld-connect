@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validatePilotSite, validateProposedGateway } from '../src/lib/network-policy.ts';
+import { validatePilotSite, validateProposedGateway, validatePilotSiteReview } from '../src/lib/network-policy.ts';
 
 test('pilot site registration validates exact location and starts pending', () => {
   const input = { name:' Accra Central  ',addressText:' 19 Independence Avenue, Accra ',
@@ -44,4 +44,40 @@ test('gateway proposals do not accept network activation or credentials', () => 
   assert.throws(()=>validateProposedGateway({nasId:'gw-region-0001',publicLabel:'Router\u200b001'}),/printable/);
   assert.throws(()=>validateProposedGateway({nasId:'gw-region-0001',publicLabel:'\ufeffRouter'}),/printable/);
   assert.throws(()=>validateProposedGateway({nasId:'gw-region-0001',publicLabel:'Router\n'}),/printable/);
+});
+
+test('site review decisions reject unsafe transitions and hidden characters', () => {
+  const reason='Survey photos and power infrastructure independently reviewed.';
+  assert.deepEqual(validatePilotSiteReview({
+    expectedStatus:'pending',status:'approved',note:'  '+reason+'  ',
+  }),{expectedStatus:'pending',status:'approved',note:reason});
+  assert.equal(validatePilotSiteReview({
+    expectedStatus:'pending',status:'suspended',note:reason,
+  }).status,'suspended');
+  assert.equal(validatePilotSiteReview({
+    expectedStatus:'approved',status:'suspended',note:reason,
+  }).status,'suspended');
+  assert.equal(validatePilotSiteReview({
+    expectedStatus:'suspended',status:'pending',note:reason,
+  }).status,'pending');
+  assert.throws(()=>validatePilotSiteReview({
+    expectedStatus:'suspended',status:'approved',note:reason,
+  }),/pending before approval/);
+  assert.throws(()=>validatePilotSiteReview({
+    expectedStatus:'approved',status:'pending',note:reason,
+  }),/Invalid review transition/);
+  assert.throws(()=>validatePilotSiteReview({
+    expectedStatus:'active',status:'approved',note:reason,
+  }),/valid review decision/);
+  assert.throws(()=>validatePilotSiteReview({
+    expectedStatus:'pending',status:'active',note:reason,
+  }),/valid review decision/);
+  assert.throws(()=>validatePilotSiteReview({
+    expectedStatus:'pending',status:'approved',note:'short',
+  }),/printable/);
+  for(const control of ['\u200b','\u202e','\u2066','\n','\t','\r']) {
+    assert.throws(()=>validatePilotSiteReview({
+      expectedStatus:'pending',status:'approved',note:reason+control,
+    }),/printable/);
+  }
 });

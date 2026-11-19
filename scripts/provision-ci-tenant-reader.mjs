@@ -26,7 +26,7 @@ if (!validPassword || process.env.LWC_ALLOW_CI_TENANT_ROLE !== 'yes'
     await db.query('ALTER ROLE ' + role + ' SET default_transaction_read_only=on');
     await db.query('GRANT USAGE ON SCHEMA public TO ' + role);
     await db.query(
-      'GRANT SELECT ON organizations,organization_memberships,organization_contacts,demo_customer_quotes,sandbox_payment_intents,sites,gateways TO ' + role,
+      'GRANT SELECT ON organizations,organization_memberships,organization_contacts,demo_customer_quotes,sandbox_payment_intents,sites,gateways,pilot_site_review_events TO ' + role,
     );
     await db.query('GRANT EXECUTE ON FUNCTION public.lwc_authenticated_customer() TO ' + role);
     // CI's disposable database superuser can SET ROLE; production must grant a

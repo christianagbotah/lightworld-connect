@@ -38,6 +38,29 @@ export function validatePilotSite(input: Record<string,unknown>) {
   return { name, addressText, region, countryCode, latitude, longitude };
 }
 
+
+export type PilotSiteReviewState = 'pending' | 'approved' | 'suspended';
+
+export function validatePilotSiteReview(input: Record<string,unknown>): {
+  expectedStatus: PilotSiteReviewState; status: PilotSiteReviewState; note: string;
+} {
+  const allowed: PilotSiteReviewState[] = ['pending','approved','suspended'];
+  if (!allowed.includes(input.expectedStatus as PilotSiteReviewState)
+      || !allowed.includes(input.status as PilotSiteReviewState)) {
+    throw new InputError('Choose an existing site status and a valid review decision.');
+  }
+  const note = printable(input.note,'Site review note',12,500);
+  const expectedStatus = input.expectedStatus as PilotSiteReviewState;
+  const status = input.status as PilotSiteReviewState;
+  if (status !== expectedStatus) {
+    const valid = (expectedStatus === 'pending' && (status === 'approved' || status === 'suspended'))
+      || (expectedStatus === 'approved' && status === 'suspended')
+      || (expectedStatus === 'suspended' && status === 'pending');
+    if (!valid) throw new InputError('Invalid review transition. Suspended locations must return to pending before approval.',409);
+  }
+  return { expectedStatus,status,note };
+}
+
 export function validateProposedGateway(input: Record<string,unknown>) {
   const nasId = typeof input.nasId === 'string' ? input.nasId.trim() : '';
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._:-]{4,79}$/.test(nasId)) {

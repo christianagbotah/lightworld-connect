@@ -75,3 +75,6 @@
 
 - [x] Development: role-scoped pending Wi-Fi site registration, location coordinates, proposed MikroTik gateway inventory and console UI, with RLS and cross-partner HTTP tests
 - [ ] Production: verified site installation/approval, mutual-auth gateway pairing, FreeRADIUS accounting and session controls, real-time quota handling, network disconnect/recovery, pilot acceptance tests
+
+- [x] Development: role-restricted, audited Wi-Fi site-documentation review, suspension and resubmission with stale-update protection and a partner-visible decision history
+- [ ] Operational: verify actual installation, bind mutually authenticated gateway equipment to reviewed sites, configure RADIUS accounting and controlled session disconnection, test billing and recoveries before first live pilot
