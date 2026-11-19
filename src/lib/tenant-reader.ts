@@ -1,10 +1,34 @@
-import type { PoolClient } from 'pg';
+import { Pool, type PoolClient } from 'pg';
 import { getDatabase } from './database';
 import { isUuid } from './console-policy';
 
-// Defense in depth for partner organization reads. The deployment operator
-// must separately create and GRANT a non-owner/non-BYPASSRLS reader role.
-// No customer-controlled name or value enters the SQL role identifier.
+// The deployment role may read only tenant-scoped rows. For production use
+// a distinct PostgreSQL LOGIN which cannot SET ROLE to the table owner.
+// The transitional SET ROLE path is only available to isolated dev servers.
+let restrictedPool: Pool | undefined;
+
+function restrictedDatabase(): Pool {
+  const source = process.env.LWC_TENANT_READER_DATABASE_URL;
+  if (!source) throw new Error('Dedicated tenant reader database credentials are required.');
+  if (source === process.env.DATABASE_URL) {
+    throw new Error('Tenant reader must not share the application database credentials.');
+  }
+  if (!restrictedPool) {
+    restrictedPool = new Pool({
+      connectionString: source,
+      max: 4,
+      connectionTimeoutMillis: 5000,
+      idleTimeoutMillis: 10000,
+      statement_timeout: 5000,
+      application_name: 'lightworld_connect_tenant_reader',
+      ...(process.env.DATABASE_SSL_MODE === 'require'
+        ? { ssl: { rejectUnauthorized: true } } : {}),
+    });
+    restrictedPool.on('error', () => { /* External database monitoring is a launch requirement. */ });
+  }
+  return restrictedPool;
+}
+
 export async function withTenantReader<T>(
   authenticatedCustomerId: string,
   sessionTokenHash: string,
@@ -16,38 +40,49 @@ export async function withTenantReader<T>(
   }
   const role = process.env.LWC_TENANT_READER_ROLE;
   if (!role || !/^[a-z_][a-z0-9_]{0,62}$/.test(role)) {
-    throw new Error('A dedicated tenant reader role has not been safely configured.');
+    throw new Error('A valid dedicated tenant reader role has not been configured.');
   }
-  const client = await getDatabase().connect();
+  const dedicatedLogin = Boolean(process.env.LWC_TENANT_READER_DATABASE_URL);
+  if (!dedicatedLogin && process.env.NODE_ENV === 'production') {
+    throw new Error('Refusing production tenant reads without separate restricted database credentials.');
+  }
+  const client = await (dedicatedLogin ? restrictedDatabase() : getDatabase()).connect();
   try {
     await client.query('BEGIN READ ONLY');
-    // Strict identifier validation prevents any SQL identifier injection.
-    await client.query('SET LOCAL ROLE "' + role + '"');
-    // Refuse misconfigured reader roles that could bypass table RLS.
-    // SET ROLE alone is insufficient when the target is a superuser,
-    // BYPASSRLS role or the owner of any tenant-protected table.
+    // Compatibility for local non-production development only.
+    if (!dedicatedLogin) await client.query('SET LOCAL ROLE "' + role + '"');
+
     const permission = await client.query<{
-      actual_role: string; superuser: boolean; bypass_rls: boolean;
-      row_security: string; owned_table_count: string;
+      actual_role: string; login_role: string; superuser: boolean; bypass_rls: boolean;
+      create_role: boolean; create_db: boolean; row_security: string;
+      owned_table_count: string; owner_memberships: string;
     }>(`
-      SELECT current_user AS actual_role,
+      SELECT current_user AS actual_role, session_user AS login_role,
         r.rolsuper AS superuser, r.rolbypassrls AS bypass_rls,
+        r.rolcreaterole AS create_role, r.rolcreatedb AS create_db,
         current_setting('row_security') AS row_security,
         (SELECT count(*)::text FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
          WHERE n.nspname='public' AND c.relname = ANY($1::text[])
-           AND c.relowner=current_user::regrole) AS owned_table_count
+           AND c.relowner=current_user::regrole) AS owned_table_count,
+        (SELECT count(*)::text FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+         WHERE n.nspname='public' AND c.relname = ANY($1::text[])
+           AND pg_has_role(current_user,c.relowner,'MEMBER')) AS owner_memberships
       FROM pg_roles r WHERE r.rolname=current_user
     `, [['organizations','organization_memberships','organization_contacts',
       'customers','customer_devices','demo_customer_quotes','sandbox_payment_intents',
-      'sandbox_payment_events','orders','entitlements','wifi_sessions']]);
-    const verified = permission.rows[0];
-    if (!verified || verified.actual_role !== role || verified.superuser ||
-        verified.bypass_rls || verified.row_security !== 'on' ||
-        Number(verified.owned_table_count) > 0) {
-      throw new Error('Configured tenant reader is not a restricted RLS-safe database role.');
+      'sandbox_payment_events','orders','entitlements','wifi_sessions','payment_events',
+      'provider_operations','customer_sessions','customer_credentials']]);
+    const current = permission.rows[0];
+    if (!current || current.actual_role !== role ||
+        (dedicatedLogin && current.login_role !== role) ||
+        current.superuser || current.bypass_rls || current.create_role || current.create_db ||
+        current.row_security !== 'on' ||
+        Number(current.owned_table_count) > 0 || Number(current.owner_memberships) > 0) {
+      throw new Error('Tenant reader is not an independently restricted PostgreSQL login.');
     }
-    // The database binds identity to the opaque session's server-side
-    // customer record, rather than trusting an arbitrary customer-id GUC.
+
+    // The session identifier is server-side only, transaction-scoped, and
+    // resolved by a SECURITY DEFINER function to the actual customer.
     await client.query("SELECT set_config('lwc.session_hash',$1,true)",[sessionTokenHash]);
     const identity = await client.query<{ authenticated_id: string | null }>(
       'SELECT public.lwc_authenticated_customer() AS authenticated_id',
@@ -59,7 +94,7 @@ export async function withTenantReader<T>(
     await client.query('COMMIT');
     return result;
   } catch (error) {
-    await client.query('ROLLBACK');
+    try { await client.query('ROLLBACK'); } catch { /* Release a failed transaction. */ }
     throw error;
   } finally {
     client.release();

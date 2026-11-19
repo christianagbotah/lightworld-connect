@@ -26,6 +26,18 @@ check('demo_mode_disabled', env.NEXT_PUBLIC_DEMO_MODE === 'false',
 check('isolated_postgresql', Boolean(database && ['postgresql:','postgres:'].includes(database.protocol)
   && database.hostname !== 'localhost' && database.hostname !== '127.0.0.1'),
   'Require a dedicated, independently secured database rather than the shared development cluster.');
+const readerDatabase = (() => {
+  try { return new URL(env.LWC_TENANT_READER_DATABASE_URL || ''); } catch { return null; }
+})();
+check('separate_tenant_reader_login', Boolean(readerDatabase && database
+  && ['postgres:','postgresql:'].includes(readerDatabase.protocol)
+  && readerDatabase.hostname === database.hostname
+  && readerDatabase.pathname === database.pathname
+  && readerDatabase.username && readerDatabase.username !== database.username
+  && readerDatabase.password && env.LWC_TENANT_READER_ROLE
+  && decodeURIComponent(readerDatabase.username) === env.LWC_TENANT_READER_ROLE
+  && env.LWC_TENANT_READER_DATABASE_URL !== env.DATABASE_URL),
+  'Dedicated non-owner database reader credentials must be separate from the main connection.');
 check('mfa_secret_key', keyBytes.length === 32 && keyBytes.some((byte) => byte !== 0),
   'Set a unique, managed 256-bit MFA encryption key (never use the publicly known CI test key).');
 check('smtp_delivery', env.SMTP_ENABLED === 'yes' && Boolean(env.SMTP_HOST && env.SMTP_PORT

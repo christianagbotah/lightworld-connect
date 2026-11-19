@@ -5,10 +5,12 @@ import pg from 'pg';
 
 const database = process.env.TEST_DATABASE_URL;
 const role = 'lwc_ci_partner_reader';
+const password = process.env.LWC_CI_READER_PASSWORD;
+const validPassword = typeof password === 'string' && /^[A-Za-z0-9_-]{32,120}$/.test(password);
 let parsed;
 try { parsed = new URL(database || ''); } catch { /* fail closed */ }
 
-if (process.env.LWC_ALLOW_CI_TENANT_ROLE !== 'yes'
+if (!validPassword || process.env.LWC_ALLOW_CI_TENANT_ROLE !== 'yes'
   || process.env.CI !== 'true'
   || !parsed
   || !['127.0.0.1','localhost'].includes(parsed.hostname)
@@ -20,7 +22,8 @@ if (process.env.LWC_ALLOW_CI_TENANT_ROLE !== 'yes'
   const db = await pool.connect();
   try {
     await db.query('BEGIN');
-    await db.query('CREATE ROLE ' + role + ' NOLOGIN NOBYPASSRLS');
+    await db.query('CREATE ROLE ' + role + " LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '" + password + "' CONNECTION LIMIT 6");
+    await db.query('ALTER ROLE ' + role + ' SET default_transaction_read_only=on');
     await db.query('GRANT USAGE ON SCHEMA public TO ' + role);
     await db.query(
       'GRANT SELECT ON organizations,organization_memberships,organization_contacts,demo_customer_quotes,sandbox_payment_intents TO ' + role,

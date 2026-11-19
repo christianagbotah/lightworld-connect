@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import pg from 'pg';
+
+test('tenant reader authenticates as a separate login with no owner elevation or write rights', {
+  skip: !process.env.TEST_DATABASE_URL || !process.env.LWC_TENANT_READER_DATABASE_URL,
+  timeout: 20_000,
+}, async () => {
+  const login = new URL(process.env.LWC_TENANT_READER_DATABASE_URL);
+  const owner = new URL(process.env.TEST_DATABASE_URL);
+  if (!['127.0.0.1','localhost'].includes(login.hostname)
+      || !['127.0.0.1','localhost'].includes(owner.hostname)
+      || login.pathname !== '/lightworld_connect_ci'
+      || owner.pathname !== '/lightworld_connect_ci') {
+    throw new Error('Separated login tests require the disposable CI PostgreSQL database.');
+  }
+  assert.notEqual(login.username,owner.username);
+  const pool = new pg.Pool({
+    connectionString:process.env.LWC_TENANT_READER_DATABASE_URL,
+    max:1,connectionTimeoutMillis:5000,
+  });
+  const client = await pool.connect();
+  try {
+    const identity = await client.query(
+      "SELECT current_user AS current, session_user AS login, current_setting('default_transaction_read_only') AS readonly",
+    );
+    assert.equal(identity.rows[0].current,process.env.LWC_TENANT_READER_ROLE);
+    assert.equal(identity.rows[0].login,process.env.LWC_TENANT_READER_ROLE);
+    assert.equal(identity.rows[0].readonly,'on');
+    const access = await client.query(
+      `SELECT
+        has_table_privilege(current_user,'public.demo_customer_quotes','SELECT') AS quotes,
+        has_table_privilege(current_user,'public.organization_memberships','SELECT') AS memberships,
+        has_table_privilege(current_user,'public.customer_sessions','SELECT') AS sessions,
+        has_table_privilege(current_user,'public.customer_credentials','SELECT') AS credentials,
+        has_table_privilege(current_user,'public.orders','UPDATE') AS order_update,
+        has_function_privilege(current_user,'public.lwc_authenticated_customer()','EXECUTE') AS session_lookup`,
+    );
+    assert.deepEqual(access.rows[0], {
+      quotes:true,memberships:true,sessions:false,credentials:false,
+      order_update:false,session_lookup:true,
+    });
+    const privilege = await client.query(
+      'SELECT rolsuper,rolbypassrls,rolcreaterole,rolcreatedb FROM pg_roles WHERE rolname=current_user',
+    );
+    assert.ok(Object.values(privilege.rows[0]).every(value=>value===false));
+    assert.equal((await client.query('SELECT public.lwc_authenticated_customer() AS id')).rows[0].id,null);
+
+    await assert.rejects(client.query('SET ROLE lwc_ci'),
+      (error)=>error.code==='42501','Reader must never escalate to the migration owner.');
+    await assert.rejects(client.query('SELECT token_hash FROM customer_sessions'),
+      (error)=>error.code==='42501','Reader must never see session token hashes.');
+    await assert.rejects(client.query("UPDATE organizations SET status='active'"),
+      (error)=>error.code==='25006'||error.code==='42501','Reader must be physically unable to write.');
+
+    const after = await client.query('SELECT current_user AS role');
+    assert.equal(after.rows[0].role,process.env.LWC_TENANT_READER_ROLE);
+  } finally {
+    client.release();
+    await pool.end();
+  }
+});

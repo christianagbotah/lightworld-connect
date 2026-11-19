@@ -99,3 +99,10 @@ This repository is an **unconnected demo**. It is not permitted to accept real c
 - The reader supplies the authenticated session digest as a transaction-local setting, checks the database-resolved customer matches the application identity and runs the query read-only. Changing `lwc.customer_id` no longer grants unauthorized tenant data.
 - CI covers forged IDs, unknown session hashes, session invalidation, restricted-role privilege denials and isolation of partner and customer data.
 - **Still needed before production:** application DB owner must not be used for runtime queries; remove broad runtime SQL grants, secure session secret storage/logging, ensure all write transactions use least-privilege identities and independently assess the SECURITY DEFINER function and RLS policies.
+
+### Separate tenant reader database identity (increment 0012)
+- Restricted reads now use `LWC_TENANT_READER_DATABASE_URL` for a direct non-owner PostgreSQL LOGIN rather than sending queries on the table-owner connection and assuming a role.
+- The dedicated reader is required in production and verified for identity equality, no superuser, BYPASSRLS, CREATEROLE, CREATEDB, protected-table ownership or inherited ownership rights, and active row-level security.
+- CI tests live network-login permissions, absence of credential/session table grants, role escalation denial and failure of database writes. It also exercises the browser account and console flows using this independent reader login.
+- Fallback `SET ROLE` is an explicitly non-production development compatibility path only. The production-readiness gate rejects missing reader credentials.
+- **Important:** default application read/write database connections are still privileged; production must use separate, least-privilege authentication and writer roles and must not share the schema migration owner with the public web runtime.

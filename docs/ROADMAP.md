@@ -66,3 +66,6 @@
 
 - [x] Development: bind customer/partner RLS reads to active server-issued session hashes using hardened SECURITY DEFINER function, with forgery/revocation test coverage
 - [ ] Production: run all SQL as least-privilege identities, finish trusted write-path admission, complete privilege grants/revocation governance and review PostgreSQL RLS/SECURITY DEFINER under independent penetration testing
+
+- [x] Development: independent PostgreSQL LOGIN pool for restricted tenant reads, with CI login-escalation/read/write-denial tests and production fail-closed behavior for missing reader credentials
+- [ ] Production: split authentication/writes, operational service accounts and migrations into independently managed least-privilege DB identities, then remove public runtime access to all schema ownership/DDL

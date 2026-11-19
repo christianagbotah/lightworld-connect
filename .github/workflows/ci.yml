@@ -49,6 +49,8 @@ jobs:
       TEST_DATABASE_URL: postgresql://lwc_ci:ci_local_only_not_production@127.0.0.1:5432/lightworld_connect_ci
       NEXT_PUBLIC_DEMO_MODE: 'true'
       LWC_TENANT_READER_ROLE: lwc_ci_partner_reader
+      LWC_TENANT_READER_DATABASE_URL: postgresql://lwc_ci_partner_reader:ci_reader_demo_test_password_2026_34928@127.0.0.1:5432/lightworld_connect_ci
+      LWC_CI_READER_PASSWORD: ci_reader_demo_test_password_2026_34928
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

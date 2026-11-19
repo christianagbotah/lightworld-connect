@@ -81,3 +81,7 @@ Migration `0008_sandbox_payments` creates isolated, immutable quote-derived test
 - Replaces arbitrary customer-ID GUC predicates with `public.lwc_authenticated_customer()`, a strictly scoped SECURITY DEFINER SQL function reading current non-revoked customer sessions.
 - The restricted read helper uses a read-only transaction with the validated role and the current authenticated session digest, verifies the session belongs to the requested customer, and relies on RLS to enforce row visibility.
 - A forged customer-ID GUC does not change identity. Expiry/revocation immediately prevents future restricted reads; tests include revoked and forged sessions. Default privileged runtime/write paths remain an explicitly documented launch blocker.
+
+## Development increment 0012 — physically separated reader login
+
+Dedicated `LWC_TENANT_READER_DATABASE_URL` uses a standalone PostgreSQL connection pool with a least-privilege LOGIN, bounded connections and statement timeout. Restricted SELECTs never need table-owner credentials. The requested session is cryptographically random, stored only as a digest and resolved inside PostgreSQL by the SECURITY DEFINER identity function. A short read-only transaction and runtime privilege assertions prevent accidental privilege broadening. The default owner pool still serves authentication and write APIs pending a broader runtime role separation project.
