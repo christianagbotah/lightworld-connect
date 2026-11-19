@@ -19,6 +19,7 @@ if (process.env.LWC_ALLOW_ADMIN_BOOTSTRAP !== 'I_UNDERSTAND_THIS_GRANTS_PLATFORM
     try {
       db = await pool.connect();
       await db.query('BEGIN');
+      await db.query('SELECT pg_advisory_xact_lock(7712061119)');
       const result = await db.query(
         'SELECT c.id FROM customers c JOIN customer_mfa m ON m.customer_id=c.id AND m.enabled_at IS NOT NULL WHERE lower(c.email)=$1 AND c.email_verified_at IS NOT NULL FOR UPDATE',
         [target],

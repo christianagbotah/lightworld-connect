@@ -52,6 +52,8 @@ export default function OperationsConsole() {
   });
   const [creatingOrganization, setCreatingOrganization] = useState(false);
   const [creatingMember, setCreatingMember] = useState(false);
+  const [revokingMemberId, setRevokingMemberId] = useState<string | null>(null);
+  const [memberPendingRevocation, setMemberPendingRevocation] = useState<Member | null>(null);
   const [view, setView] = useState<'overview' | 'create'>('overview');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -136,6 +138,30 @@ export default function OperationsConsole() {
       setError(cause instanceof Error ? cause.message : 'Unable to assign team member.');
     } finally {
       setCreatingMember(false);
+    }
+  }
+
+  async function revokeMember(member: Member) {
+    if (!selected) return;
+    setMemberPendingRevocation(null);
+    setRevokingMemberId(member.customerId);
+    setError('');
+    setNotice('');
+    try {
+      const result = await getJson(
+        '/api/console/organizations/' + encodeURIComponent(selected.id)
+        + '/members/' + encodeURIComponent(member.customerId),
+        { method: 'DELETE' },
+      );
+      setMembers((current) => current.map((item) => item.customerId === member.customerId
+        ? { ...item, status: result.member?.status ?? 'suspended' } : item));
+      setNotice('Organization access revoked. The customer’s other account functions remain unchanged.');
+      // Re-check the current list, particularly after a self-role change.
+      await refreshOrganizations();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to revoke member access.');
+    } finally {
+      setRevokingMemberId(null);
     }
   }
 
@@ -273,6 +299,14 @@ export default function OperationsConsole() {
                                   <span className="console-member-avatar"><Users size={15}/></span>
                                   <span><strong>{member.displayName}</strong><small>{member.email}</small></span>
                                   <em>{member.role.replace('_', ' ')} · {member.status}</em>
+                                  {member.status === 'active'
+                                    && (principal.platformAdmin || member.role === 'partner_viewer') && (
+                                    <button type="button" className="console-revoke-member"
+                                      disabled={revokingMemberId !== null || !principal.recentlyAuthenticated}
+                                      onClick={() => setMemberPendingRevocation(member)}>
+                                      {revokingMemberId === member.customerId ? 'Revoking…' : 'Revoke'}
+                                    </button>
+                                  )}
                                 </div>
                               ))}
                             </div>
@@ -295,6 +329,29 @@ export default function OperationsConsole() {
                     </>
                   )}
                 </section>
+              </div>
+            )}
+            {memberPendingRevocation && (
+              <div className="console-dialog-backdrop" role="presentation"
+                onMouseDown={(event) => { if (event.target === event.currentTarget) setMemberPendingRevocation(null); }}>
+                <div className="console-dialog" role="alertdialog" aria-modal="true"
+                  aria-labelledby="console-revoke-title" aria-describedby="console-revoke-description">
+                  <h2 id="console-revoke-title">Revoke team access?</h2>
+                  <p id="console-revoke-description">
+                    Revoke {memberPendingRevocation.displayName} ({memberPendingRevocation.email}) from
+                    {selected ? ' ' + selected.name : ' this organization'}? Their existing customer
+                    account remains active, but they will lose access to this organization immediately.
+                  </p>
+                  <div className="console-dialog-actions">
+                    <button type="button" className="console-small-button" onClick={() => setMemberPendingRevocation(null)}>
+                      Cancel
+                    </button>
+                    <button type="button" className="console-revoke-confirm"
+                      onClick={() => { void revokeMember(memberPendingRevocation); }}>
+                      Revoke access
+                    </button>
+                  </div>
+                </div>
               </div>
             )}
             <div className="console-footer"><Wifi size={16}/> All partner records and access roles are for isolated development.

@@ -1,4 +1,5 @@
 import { getDatabase, withTransaction } from './database';
+import { withTenantReader } from './tenant-reader';
 import { currentCustomer } from './customer-auth';
 import { InputError } from './auth-policy';
 import { validateOrganization, validateMember, type PartnerRole } from './console-policy';
@@ -104,17 +105,29 @@ export async function listConsoleOrganizations(principal: ConsolePrincipal): Pro
        WHERE o.kind IN ('partner','enterprise')
        ORDER BY o.created_at DESC,o.id DESC LIMIT 100`,
     )
-    : await db.query<OrgRow>(
-      `SELECT o.id,o.name,o.kind,o.status,o.created_at,
-        c.contact_email,c.website_url,c.support_phone,c.address_text,m.role
-       FROM organizations o
-       JOIN organization_memberships m ON m.organization_id=o.id
-       LEFT JOIN organization_contacts c ON c.organization_id=o.id
-       WHERE m.customer_id=$1 AND m.status='active'
-         AND o.kind IN ('partner','enterprise') AND o.status <> 'suspended'
-       ORDER BY o.created_at DESC,o.id DESC LIMIT 100`,
-      [principal.customerId],
-    );
+    : await (process.env.LWC_TENANT_READER_ROLE
+      ? withTenantReader(principal.customerId, (reader) => reader.query<OrgRow>(
+        `SELECT o.id,o.name,o.kind,o.status,o.created_at,
+          c.contact_email,c.website_url,c.support_phone,c.address_text,m.role
+         FROM organizations o
+         JOIN organization_memberships m ON m.organization_id=o.id
+         LEFT JOIN organization_contacts c ON c.organization_id=o.id
+         WHERE m.customer_id=$1 AND m.status='active'
+           AND o.kind IN ('partner','enterprise') AND o.status <> 'suspended'
+         ORDER BY o.created_at DESC,o.id DESC LIMIT 100`,
+        [principal.customerId],
+      ))
+      : db.query<OrgRow>(
+        `SELECT o.id,o.name,o.kind,o.status,o.created_at,
+          c.contact_email,c.website_url,c.support_phone,c.address_text,m.role
+         FROM organizations o
+         JOIN organization_memberships m ON m.organization_id=o.id
+         LEFT JOIN organization_contacts c ON c.organization_id=o.id
+         WHERE m.customer_id=$1 AND m.status='active'
+           AND o.kind IN ('partner','enterprise') AND o.status <> 'suspended'
+         ORDER BY o.created_at DESC,o.id DESC LIMIT 100`,
+        [principal.customerId],
+      ));
   return result.rows.map(renderOrganization);
 }
 
@@ -122,6 +135,11 @@ export async function createConsoleOrganization(principal: ConsolePrincipal, pay
   if (!principal.platformAdmin) throw new InputError('Only platform administrators can register organizations.', 403);
   const input = validateOrganization(payload);
   return await withTransaction(async (db) => {
+    const stillAdmin = await db.query(
+      "SELECT customer_id FROM platform_staff WHERE customer_id=$1 AND role='platform_admin' AND revoked_at IS NULL FOR SHARE",
+      [principal.customerId],
+    );
+    if (!stillAdmin.rowCount) throw new InputError('Your platform role is no longer active.', 403);
     const inserted = await db.query<{
       id: string; name: string; kind: 'partner' | 'enterprise';
       status: 'pending' | 'active' | 'suspended'; created_at: Date;
@@ -174,6 +192,29 @@ export async function listConsoleMembers(principal: ConsolePrincipal, organizati
   }));
 }
 
+// Refresh the actor's role under database row locks. A membership revoked
+// during an in-flight request must not authorize a subsequent write.
+async function assertCurrentMemberManager(
+  db: import('pg').PoolClient, principal: ConsolePrincipal, organizationId: string,
+): Promise<'platform_admin' | 'partner_admin'> {
+  if (principal.platformAdmin) {
+    const staff = await db.query(
+      "SELECT customer_id FROM platform_staff WHERE customer_id=$1 AND role='platform_admin' AND revoked_at IS NULL FOR SHARE",
+      [principal.customerId],
+    );
+    if (!staff.rowCount) throw new InputError('Your platform role is no longer active.', 403);
+    return 'platform_admin';
+  }
+  const actor = await db.query<{ role: PartnerRole; status: string }>(
+    'SELECT role,status FROM organization_memberships WHERE organization_id=$1 AND customer_id=$2 FOR SHARE',
+    [organizationId,principal.customerId],
+  );
+  if (actor.rows[0]?.status !== 'active' || actor.rows[0]?.role !== 'partner_admin') {
+    throw new InputError('You no longer have permission to manage this team.', 403);
+  }
+  return 'partner_admin';
+}
+
 export async function assignConsoleMember(
   principal: ConsolePrincipal, organizationId: string, payload: Record<string, unknown>,
 ): Promise<ConsoleMember> {
@@ -192,6 +233,10 @@ export async function assignConsoleMember(
     );
     if (!organization.rows[0]) throw new InputError('Organization not found.', 404);
     if (organization.rows[0].status === 'suspended') throw new InputError('This organization is suspended.', 403);
+    const confirmedRole = await assertCurrentMemberManager(db, principal, organizationId);
+    if (confirmedRole === 'partner_admin' && input.role !== 'partner_viewer') {
+      throw new InputError('Partner administrators may only assign viewer access.', 403);
+    }
     const person = await db.query<{ id: string; email: string; display_name: string }>(
       'SELECT id,email,display_name FROM customers WHERE lower(email)=$1 AND email_verified_at IS NOT NULL',
       [input.email],
@@ -202,7 +247,7 @@ export async function assignConsoleMember(
       'SELECT role FROM organization_memberships WHERE organization_id=$1 AND customer_id=$2 FOR UPDATE',
       [organizationId, account.id],
     );
-    if (actorRole !== 'platform_admin' && existing.rows[0]?.role === 'partner_admin') {
+    if (confirmedRole !== 'platform_admin' && existing.rows[0]?.role === 'partner_admin') {
       throw new InputError('Only a platform administrator may change an administrator’s membership.', 403);
     }
     await db.query(
@@ -217,5 +262,48 @@ export async function assignConsoleMember(
       [principal.customerId,organizationId,account.id,JSON.stringify({ role: input.role })],
     );
     return { customerId: account.id, email: account.email, displayName: account.display_name, role: input.role, status: 'active' };
+  });
+}
+
+
+export async function revokeConsoleMember(
+  principal: ConsolePrincipal, organizationId: string, targetCustomerId: string,
+): Promise<{ customerId: string; role: PartnerRole; status: 'suspended'; alreadyRevoked: boolean }> {
+  if (!getRoleAtOrganization(principal,organizationId)
+    || getRoleAtOrganization(principal,organizationId) === 'partner_viewer') {
+    throw new InputError('You cannot revoke members of this organization.', 403);
+  }
+  return await withTransaction(async (db) => {
+    const org = await db.query(
+      "SELECT id,status FROM organizations WHERE id=$1 AND kind IN ('partner','enterprise') FOR UPDATE",
+      [organizationId],
+    );
+    if (!org.rowCount) throw new InputError('Organization not found.', 404);
+    if (org.rows[0].status === 'suspended') throw new InputError('This organization is suspended.', 403);
+    const actorRole = await assertCurrentMemberManager(db,principal,organizationId);
+    const target = await db.query<{ role: PartnerRole; status: 'active' | 'suspended' }>(
+      'SELECT role,status FROM organization_memberships WHERE organization_id=$1 AND customer_id=$2 FOR UPDATE',
+      [organizationId,targetCustomerId],
+    );
+    if (!target.rowCount) throw new InputError('Member not found in this organization.', 404);
+    const member = target.rows[0];
+    if (actorRole === 'partner_admin' && member.role !== 'partner_viewer') {
+      throw new InputError('Partner administrators can only revoke viewer access.', 403);
+    }
+    if (principal.customerId === targetCustomerId && actorRole === 'partner_admin') {
+      throw new InputError('Use a platform administrator to change your own administrator access.', 403);
+    }
+    const alreadyRevoked = member.status === 'suspended';
+    if (!alreadyRevoked) {
+      await db.query(
+        "UPDATE organization_memberships SET status='suspended' WHERE organization_id=$1 AND customer_id=$2",
+        [organizationId,targetCustomerId],
+      );
+      await db.query(
+        "INSERT INTO audit_events(actor_id,organization_id,action,entity_type,entity_id,metadata) VALUES ($1,$2,'console.member.revoke','customer',$3,$4::jsonb)",
+        [principal.customerId,organizationId,targetCustomerId,JSON.stringify({ previousRole: member.role })],
+      );
+    }
+    return { customerId: targetCustomerId, role: member.role, status: 'suspended', alreadyRevoked };
   });
 }

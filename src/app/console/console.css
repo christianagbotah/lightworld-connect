@@ -88,3 +88,15 @@
 @media (max-width:1200px) { .console-stats { grid-template-columns:repeat(2,minmax(0,1fr)); } .console-workspace { grid-template-columns:1fr; } }
 @media (max-width:780px) { .console-shell { height:auto; min-height:100dvh; grid-template-columns:1fr; } .console-sidebar { position:relative; min-height:0; overflow:visible; border-right:0; border-bottom:1px solid #304c5b; gap:12px; padding:16px; } .console-sidebar-kicker,.console-sidebar-bottom { display:none; } .console-menu { display:flex; gap:7px; overflow-x:auto; padding:3px 0; } .console-menu > button,.console-menu > a { flex-shrink:0; width:auto; padding:9px 11px; font-size:11px; } .console-main { overflow:visible; padding:22px 16px; } .console-topbar { flex-wrap:wrap; } }
 @media (max-width:500px) { .console-stats { grid-template-columns:1fr 1fr; gap:9px; } .console-stats > div { padding:14px; } .console-stats strong { font-size:23px; } .console-role { margin-left:0; } .console-identity { flex-wrap:wrap; } .console-form { grid-template-columns:1fr; } .console-member { flex-wrap:wrap; } .console-member em { margin-left:40px; } }
+
+.console-revoke-member { color:#ffdbe0; background:#432c3b; border:1px solid #986579; border-radius:7px; font-size:11px; padding:7px 9px; cursor:pointer; }
+.console-revoke-member:disabled { opacity:.45; cursor:not-allowed; }
+.console-revoke-member:hover:not(:disabled) { border-color:#ffc5d0; }
+.console-dialog-backdrop { position:fixed; inset:0; z-index:90; background:rgba(1,12,23,.76); display:flex; justify-content:center; align-items:center; padding:18px; }
+.console-dialog { width:min(100%,470px); background:#142e3d; color:#ecfdff; border:1px solid #587185; border-radius:15px; padding:24px; box-shadow:0 20px 80px #0008; }
+.console-dialog h2 { font-size:21px; margin:0 0 12px; }
+.console-dialog p { margin:0 0 23px; line-height:1.75; font-size:13px; color:#b6d1dc; overflow-wrap:anywhere; }
+.console-dialog-actions { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:12px; }
+.console-revoke-confirm { background:#ab4b68; color:#fff; border:1px solid #df8298; border-radius:8px; padding:11px 16px; font-size:12px; font-weight:700; cursor:pointer; }
+.console-revoke-confirm:hover { background:#c75b79; }
+@media(max-width:500px) { .console-member .console-revoke-member { margin-left:40px; } }

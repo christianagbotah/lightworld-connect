@@ -94,7 +94,7 @@ test('console roles prevent self-escalation, cross-partner access and live activ
     });
     assert.equal(deniedBootstrap.status, 1);
 
-    await beginMfa(admin);
+    const adminMfa = await beginMfa(admin);
     await beginMfa(manager);
     await beginMfa(viewer);
     const outsiderMfa = await beginMfa(outsider);
@@ -202,6 +202,49 @@ test('console roles prevent self-escalation, cross-partner access and live activ
     assert.equal(members.status, 200);
     assert.equal(members.body.members.length, 3);
 
+    const revokeMember = async (cookie, orgId, memberId, includeOrigin = true) =>
+      await request(memberPath(orgId)+'/'+memberId, {
+        method: 'DELETE', cookie, includeOrigin,
+      });
+
+    assert.equal((await revokeMember(viewer.cookie,orgOne,manager.id)).status,403);
+    assert.equal((await revokeMember(manager.cookie,orgTwo,viewer.id)).status,403);
+    assert.equal((await revokeMember(manager.cookie,orgOne,manager.id)).status,403);
+    assert.equal((await revokeMember(manager.cookie,orgOne,viewer.id,false)).status,403);
+    const revokedViewer = await revokeMember(manager.cookie,orgOne,viewer.id);
+    assert.equal(revokedViewer.status,200,JSON.stringify(revokedViewer.body));
+    assert.equal(revokedViewer.body.member.status,'suspended');
+    assert.equal(revokedViewer.body.member.alreadyRevoked,false);
+    assert.equal((await revokeMember(manager.cookie,orgOne,viewer.id)).body.member.alreadyRevoked,true,
+      'A repeat revocation must be idempotent, not create a second audit action.');
+    assert.equal((await request('/api/console/self',{cookie:viewer.cookie})).status,403);
+    assert.equal((await request('/api/console/organizations',{cookie:viewer.cookie})).status,403);
+    const suspendedRoster = await request(memberPath(orgOne),{cookie:manager.cookie});
+    assert.equal(suspendedRoster.body.members.find(m=>m.customerId===viewer.id).status,'suspended');
+
+    const restoredViewer = await setMember(admin.cookie,orgOne,viewer.email,'partner_viewer');
+    assert.equal(restoredViewer.status,200);
+    assert.equal((await request('/api/console/self',{cookie:viewer.cookie})).status,200);
+    assert.equal((await request('/api/console/organizations',{cookie:viewer.cookie})).body.organizations.length,1);
+
+    const removedManager = await revokeMember(admin.cookie,orgOne,manager.id);
+    assert.equal(removedManager.status,200);
+    assert.equal(removedManager.body.member.role,'partner_admin');
+    assert.equal((await request('/api/console/self',{cookie:manager.cookie})).status,403);
+    assert.equal((await setMember(manager.cookie,orgOne,outsider.email,'partner_viewer')).status,403);
+    assert.equal((await request(memberPath(orgOne),{cookie:manager.cookie})).status,403);
+    assert.equal((await setMember(admin.cookie,orgOne,manager.email,'partner_admin')).status,200);
+    assert.equal((await request('/api/console/self',{cookie:manager.cookie})).status,200);
+    assert.equal((await revokeMember(manager.cookie,orgOne,randomUUID())).status,404);
+    assert.equal((await revokeMember(admin.cookie,orgOne,randomUUID())).status,404);
+    assert.equal((await revokeMember(manager.cookie,orgOne,admin.id)).status,404);
+
+    const revokedAudit = await pool.query(
+      "SELECT count(*)::int AS count FROM audit_events WHERE organization_id=$1 AND action='console.member.revoke'",
+      [orgOne],
+    );
+    assert.equal(revokedAudit.rows[0].count,2);
+
     const noPrivilege = await pool.query('SELECT count(*)::int AS value FROM platform_staff WHERE customer_id=$1', [manager.id]);
     assert.equal(noPrivilege.rows[0].value, 0);
     const orgState = await pool.query('SELECT status FROM organizations WHERE id = ANY($1::uuid[])', [[orgOne,orgTwo]]);
@@ -215,6 +258,41 @@ test('console roles prevent self-escalation, cross-partner access and live activ
     assert.ok(auditRows.rows[0].value >= 4);
     assert.equal((await request('/api/auth/logout', { method: 'POST', cookie: admin.cookie })).status, 200);
     assert.equal((await request('/api/console/self', { cookie: admin.cookie })).status, 401);
+
+    const spare = await register('spare-platform');
+    await pool.query('UPDATE customers SET email_verified_at=now() WHERE id=$1',[spare.id]);
+    await beginMfa(spare);
+    const bootstrapSpare = spawnSync(process.execPath,['scripts/bootstrap-platform-admin.mjs'],{
+      encoding:'utf8',timeout:10000,
+      env:{...process.env,DATABASE_URL:database,LWC_ADMIN_EMAIL:spare.email,
+        LWC_ALLOW_ADMIN_BOOTSTRAP:'I_UNDERSTAND_THIS_GRANTS_PLATFORM_ACCESS'},
+    });
+    assert.equal(bootstrapSpare.status,0,bootstrapSpare.stderr);
+    const resumedAdmin = await request('/api/auth/login',{
+      method:'POST',data:{email:admin.email,password,recoveryCode:adminMfa.recoveryCodes[0]},
+    });
+    assert.equal(resumedAdmin.status,200,JSON.stringify(resumedAdmin.body));
+    assert.equal((await request('/api/console/self',{cookie:resumedAdmin.cookie})).status,200);
+
+    const revokedPlatform = spawnSync(process.execPath,['scripts/revoke-platform-admin.mjs'],{
+      encoding:'utf8',timeout:10000,
+      env:{...process.env,DATABASE_URL:database,LWC_ADMIN_EMAIL:admin.email,
+        LWC_REVOKE_BY_EMAIL:spare.email,
+        LWC_ALLOW_ADMIN_REVOKE:'I_UNDERSTAND_THIS_REVOKES_PLATFORM_ACCESS'},
+    });
+    assert.equal(revokedPlatform.status,0,revokedPlatform.stderr);
+    assert.equal((await request('/api/account',{cookie:resumedAdmin.cookie})).status,401);
+    assert.equal((await request('/api/console/self',{cookie:resumedAdmin.cookie})).status,401);
+    assert.equal((await request('/api/console/self',{cookie:spare.cookie})).status,200);
+    const platformRevocation = await pool.query(
+      'SELECT revoked_at FROM platform_staff WHERE customer_id=$1',[admin.id],
+    );
+    assert.ok(platformRevocation.rows[0]?.revoked_at);
+    const revocationAudit = await pool.query(
+      "SELECT count(*)::int AS count FROM audit_events WHERE action='platform.staff.revoke' AND entity_id=$1",
+      [admin.id],
+    );
+    assert.equal(revocationAudit.rows[0].count,1);
   } finally {
     await pool.end();
   }

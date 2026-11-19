@@ -55,3 +55,7 @@
 
 - [x] Internal loopback-only signed test-payment lifecycle, immutable quote snapshots, idempotent event inbox and rejected-mismatch protection (no real provider or payment)
 - [ ] Genuine contracted gateway sandboxes, provider-specific signed webhook verification, immutable accounting ledger, refunds and independent reconciliation with merchant balances
+
+- [x] Development: audited member revocation/restoration with actor-role rechecks under PostgreSQL locks
+- [x] Development: select-only tenant RLS policies and restricted-role CI tests for organization/member/contact/site/gateway/settlement reads
+- [ ] Production: role-based database credentials for every sensitive read/write path, tamper-resistant tenant context, external access approval/revocation workflows and verified full-coverage RLS
