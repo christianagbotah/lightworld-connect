@@ -198,3 +198,5 @@ database privilege audit.
 - Account HTTP and separate-login CI tests verify no cross-customer visibility or anonymous timestamp leakage. Real provider refunds remain disabled.
 
 - Synthetic compensating reversals require a strictly positive, safe-integer pesewa amount matching the immutable source journal; zero-value reversal events are rejected before database mutation.
+
+- Synthetic reversal audit reasons reject Unicode line and paragraph separators as well as invisible controls, preventing multi-line audit presentation ambiguity.
