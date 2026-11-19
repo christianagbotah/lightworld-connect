@@ -71,3 +71,8 @@ Migration `0008_sandbox_payments` creates isolated, immutable quote-derived test
 ## Development increment: member revocation and tenant RLS prototype
 - Role mutations operate within an organization lock and revalidate the actor's role under an additional row lock, preventing stale in-flight role snapshots from granting updates. Revocation marks a single organization's membership suspended; it does not change identities in unrelated organizations. Platform administrator revocation is an offline-only, two-admin operation.
 - `0009_partner_rls` enables PostgreSQL SELECT policies for organization-related tables. Partner reads can opt into `withTenantReader`, a transaction that switches to a non-owner restricted DB role and sets an authenticated customer ID for the duration of the read. The current application database owner can still bypass RLS, and tenant GUCs are not inherently immutable; production must replace these transitional privileges, cover writes and audit all role grants.
+
+## Development increment 0010 — customer row policies and guarded reader
+- Read-only policies now cover core customer-owned objects and demonstration payment records as well as partner tables. They use a request-scoped customer UUID under the database's RLS evaluation.
+- The account's saved quote and test checkout listing paths execute with `withTenantReader` if a separate reader role is configured, so the PostgreSQL privilege boundary is exercised in end-to-end CI.
+- A fail-closed role assertion rejects a superuser, RLS bypass user, owner of protected relations or disabled row security. Other application queries still run as the existing dev DB owner. Production must remove that privilege before serving real customer data.

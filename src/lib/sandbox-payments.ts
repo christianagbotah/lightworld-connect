@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { getDatabase, withTransaction } from './database';
+import { withTenantReader } from './tenant-reader';
 import { InputError } from './auth-policy';
 import { isUuid } from './console-policy';
 import type { VerifiedSandboxEvent } from './sandbox-policy';
@@ -105,10 +106,10 @@ export async function createSandboxIntent(
 }
 
 export async function listSandboxIntents(customerId: string): Promise<SandboxIntent[]> {
-  const result = await getDatabase().query<IntentRow>(
-    'SELECT ' + FIELDS + ' FROM sandbox_payment_intents WHERE customer_id=$1 ORDER BY created_at DESC,id DESC LIMIT 30',
-    [customerId],
-  );
+  const sql = 'SELECT ' + FIELDS + ' FROM sandbox_payment_intents WHERE customer_id=$1 ORDER BY created_at DESC,id DESC LIMIT 30';
+  const result = process.env.LWC_TENANT_READER_ROLE
+    ? await withTenantReader(customerId, (reader) => reader.query<IntentRow>(sql,[customerId]))
+    : await getDatabase().query<IntentRow>(sql,[customerId]);
   return result.rows.map(render);
 }
 

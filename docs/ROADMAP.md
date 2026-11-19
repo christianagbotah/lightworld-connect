@@ -59,3 +59,7 @@
 - [x] Development: audited member revocation/restoration with actor-role rechecks under PostgreSQL locks
 - [x] Development: select-only tenant RLS policies and restricted-role CI tests for organization/member/contact/site/gateway/settlement reads
 - [ ] Production: role-based database credentials for every sensitive read/write path, tamper-resistant tenant context, external access approval/revocation workflows and verified full-coverage RLS
+
+- [x] Development: customer-facing read-only RLS on quotes, sandbox checkouts, devices, orders, entitlements and history, including role/tenant isolation regression tests
+- [x] Development: fail-closed restricted reader checks for superuser/BYPASSRLS/table ownership and disabled RLS, with account read paths using the role in CI
+- [ ] Production: replace table-owner application pool, securely bind tenant claims, privilege-separate all customer and operator writes, and complete RLS on session/security, settlement and audit workflows

@@ -19,6 +19,29 @@ export async function withTenantReader<T>(
     await client.query('BEGIN READ ONLY');
     // Strict identifier validation prevents any SQL identifier injection.
     await client.query('SET LOCAL ROLE "' + role + '"');
+    // Refuse misconfigured reader roles that could bypass table RLS.
+    // SET ROLE alone is insufficient when the target is a superuser,
+    // BYPASSRLS role or the owner of any tenant-protected table.
+    const permission = await client.query<{
+      actual_role: string; superuser: boolean; bypass_rls: boolean;
+      row_security: string; owned_table_count: string;
+    }>(`
+      SELECT current_user AS actual_role,
+        r.rolsuper AS superuser, r.rolbypassrls AS bypass_rls,
+        current_setting('row_security') AS row_security,
+        (SELECT count(*)::text FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+         WHERE n.nspname='public' AND c.relname = ANY($1::text[])
+           AND c.relowner=current_user::regrole) AS owned_table_count
+      FROM pg_roles r WHERE r.rolname=current_user
+    `, [['organizations','organization_memberships','organization_contacts',
+      'customers','customer_devices','demo_customer_quotes','sandbox_payment_intents',
+      'sandbox_payment_events','orders','entitlements','wifi_sessions']]);
+    const verified = permission.rows[0];
+    if (!verified || verified.actual_role !== role || verified.superuser ||
+        verified.bypass_rls || verified.row_security !== 'on' ||
+        Number(verified.owned_table_count) > 0) {
+      throw new Error('Configured tenant reader is not a restricted RLS-safe database role.');
+    }
     await client.query("SELECT set_config('lwc.customer_id',$1,true)",[authenticatedCustomerId]);
     const result = await work(client);
     await client.query('COMMIT');
