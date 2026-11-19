@@ -69,6 +69,7 @@ export async function withTenantReader<T>(
            AND pg_has_role(current_user,c.relowner,'MEMBER')) AS owner_memberships
       FROM pg_roles r WHERE r.rolname=current_user
     `, [['organizations','organization_memberships','organization_contacts',
+      'sites','gateways','partner_settlements',
       'customers','customer_devices','demo_customer_quotes','sandbox_payment_intents',
       'sandbox_payment_events','orders','entitlements','wifi_sessions','payment_events',
       'provider_operations','customer_sessions','customer_credentials']]);
