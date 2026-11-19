@@ -108,3 +108,10 @@ An optional immutable `quota_bytes` is captured at an accepted synthetic START. 
 
 ## Increment 0016 — internal sandbox double-entry invariant
 A simulated accepted checkout callback, its immutable webhook record, the final test-intent status and a two-line synthetic debit/credit journal are persisted in one PostgreSQL transaction. A commit-time constraint verifies the journal's two legal entries, amount/currency and confirmed source state. Update/delete triggers prohibit later changes to accounting facts; globally unique event IDs are serialized by an advisory lock before idempotency lookups. This is isolated from all commercial orders, payments, entitlements and telecom networks. GitHub CI runs an independent reconciliation over confirmed test intents and synthetic journals after HTTP smoke tests; it must not be confused with a merchant-backed financial ledger.
+
+## Increment 0017 — preserve synthetic source facts
+Database triggers refuse mutations to signed sandbox callback events and checkout
+identity/amount/currency fields. The only permitted checkout state transition is
+from awaiting to one final simulated outcome, with an immutable reference
+thereafter. This closes the gap where the journal itself was append-only but
+its synthetic source event or checkout could be rewritten.

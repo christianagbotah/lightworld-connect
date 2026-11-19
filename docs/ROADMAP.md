@@ -87,3 +87,5 @@
 
 - [x] Development: atomic double-entry **synthetic test-payment** journals, immutable line items, commit-time balance/source validation, global event-id collision protection and CI-only ledger reconciliation
 - [ ] Commercial payment: contracted provider checkout, authenticated callbacks, safeguarded real financial ledger, refunds/disputes, independently reconciled merchant statements and security/compliance sign-off
+
+- [x] Synthetic checkout source immutability: append-only callback events, locked quote/amount and irreversible final states (migration 0017)

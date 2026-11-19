@@ -167,6 +167,27 @@ test('loopback signed sandbox payment lifecycle denies spoofing, double credits 
     assert.equal(balanced.rows[0].credit,'2400');
     assert.equal(balanced.rows[0].currency,'GHS');
     const journalId=balanced.rows[0].id;
+    // A confirmed checkout, signed event and ledger cannot be rewritten after
+    // posting. This prevents a privileged application bug from changing the
+    // source facts while retaining a seemingly balanced journal.
+    await assert.rejects(pool.query(
+      'UPDATE sandbox_payment_intents SET amount_pesewas=1 WHERE id=$1',
+      [intentId],
+    ),error=>error.code==='55000');
+    await assert.rejects(pool.query(
+      "UPDATE sandbox_payment_intents SET status='test_rejected' WHERE id=$1",
+      [intentId],
+    ),error=>error.code==='55000');
+    await assert.rejects(pool.query(
+      'DELETE FROM sandbox_payment_intents WHERE id=$1',[intentId],
+    ),error=>error.code==='55000');
+    await assert.rejects(pool.query(
+      "UPDATE sandbox_payment_events SET result='rejected' WHERE event_id=$1",
+      [event.eventId],
+    ),error=>error.code==='55000');
+    await assert.rejects(pool.query(
+      'DELETE FROM sandbox_payment_events WHERE event_id=$1',[event.eventId],
+    ),error=>error.code==='55000');
     // The test journal is strictly append-only for non-privileged operations.
     await assert.rejects(pool.query(
       'UPDATE sandbox_test_ledger_entries SET amount_pesewas=1 WHERE journal_id=$1',
@@ -218,6 +239,10 @@ test('loopback signed sandbox payment lifecycle denies spoofing, double credits 
     assert.equal(rejection.status,200,JSON.stringify(rejection.body));
     assert.equal(rejection.body.decision,'applied');
     assert.equal(rejection.body.status,'test_rejected');
+    await assert.rejects(pool.query(
+      "UPDATE sandbox_payment_intents SET status='awaiting_test_confirmation' WHERE id=$1",
+      [rejectedIntentId],
+    ),error=>error.code==='55000');
     const lateConfirmation=await callback({...rejectedEvent,eventId:randomUUID(),
       result:'confirmed',providerReference:'test_'+randomUUID().replaceAll('-','')});
     assert.equal(lateConfirmation.status,200);

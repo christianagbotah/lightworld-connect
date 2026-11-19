@@ -221,3 +221,15 @@ The database uses unique intent/event references, explicitly restricted test acc
 `scripts/reconcile-sandbox-test-ledger.mjs` is restricted to disposable loopback CI database `lightworld_connect_ci`. It checks all simulated confirmed intents, expected journal count, missing journals, balance totals and source-event validity without exposing customer details. GitHub Actions runs it after the full HTTP smoke suite and fails the build on any discrepancy. It is not a replacement for real payment-provider reconciliation, merchant statements, reversals/refunds, tax handling or regulated finance controls.
 
 **Production boundaries:** no Hubtel/Paystack/Flutterwave charge is made, no external provider credential is used, no commercial `orders`, `entitlements` or `payment_events` rows are created, and no eSIM or Wi-Fi service is activated. The lab cannot be enabled on a public origin. The complete production ledger, payment provider integration, independent reconciliation, immutable financial controls and third-party certification remain launch blockers.
+
+### Synthetic payment audit immutability (migration 0017)
+
+Synthetic callback event records are now append-only. Checkout identity, quoted
+amount, currency, provider and test-only flags are immutable; a checkout may
+transition from awaiting confirmation to exactly one final test result with a
+reference, but its final status/reference cannot subsequently change. Deletes
+are refused to avoid orphaning or silently erasing simulated audit evidence.
+CI regression tests attempt and reject payment-event tampering, amount changes,
+status rewrites and deletion. This applies only to the **internal simulator**;
+commercial provider settlement, retention/erasure policy and refund workflows
+still require separate design and legal approval.

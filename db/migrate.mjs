@@ -31,6 +31,7 @@ const migrations = [
   ['0014_lab_wifi_accounting', 'db/migrations/0014_lab_wifi_accounting.sql'],
   ['0015_lab_wifi_quotas', 'db/migrations/0015_lab_wifi_quotas.sql'],
   ['0016_sandbox_test_ledger', 'db/migrations/0016_sandbox_test_ledger.sql'],
+  ['0017_sandbox_audit_immutability', 'db/migrations/0017_sandbox_audit_immutability.sql'],
 ];
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 1, connectionTimeoutMillis: 5000 });
 const client = await pool.connect();

@@ -172,3 +172,13 @@ database privilege audit.
 - A globally scoped advisory lock protects sandbox callback event UUID idempotency across different checkouts, not only within one row lock. Same-ID mutated payloads are rejected.
 - The disposable CI-only reconciliation command checks confirmed vs journal counts, missing records, unbalanced entries and source mismatches. It does not print customer data or access shared databases.
 - This does NOT demonstrate real money custody, merchant settlements, provider callback authenticity, tax compliance or payment fraud readiness.
+
+### Synthetic checkout tamper protection (0017)
+- Sandbox events are append-only; updates and deletes fail with PostgreSQL
+  `55000`. Checkout amounts, owner, quote, test-only provider flags and
+  idempotency keys cannot change after insertion.
+- Only the first awaiting-to-final synthetic confirmation/rejection is permitted.
+  Subsequent changes to final status or reference are refused, even by the
+  application database owner; the existing journal remains balanced and auditable.
+- The simulator is not an actual merchant ledger. Data retention, GDPR/Act 843
+  requests, real refunds and provider reconciliation require independent controls.
