@@ -63,3 +63,6 @@
 - [x] Development: customer-facing read-only RLS on quotes, sandbox checkouts, devices, orders, entitlements and history, including role/tenant isolation regression tests
 - [x] Development: fail-closed restricted reader checks for superuser/BYPASSRLS/table ownership and disabled RLS, with account read paths using the role in CI
 - [ ] Production: replace table-owner application pool, securely bind tenant claims, privilege-separate all customer and operator writes, and complete RLS on session/security, settlement and audit workflows
+
+- [x] Development: bind customer/partner RLS reads to active server-issued session hashes using hardened SECURITY DEFINER function, with forgery/revocation test coverage
+- [ ] Production: run all SQL as least-privilege identities, finish trusted write-path admission, complete privilege grants/revocation governance and review PostgreSQL RLS/SECURITY DEFINER under independent penetration testing

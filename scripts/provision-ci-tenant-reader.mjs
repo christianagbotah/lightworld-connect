@@ -25,6 +25,7 @@ if (process.env.LWC_ALLOW_CI_TENANT_ROLE !== 'yes'
     await db.query(
       'GRANT SELECT ON organizations,organization_memberships,organization_contacts,demo_customer_quotes,sandbox_payment_intents TO ' + role,
     );
+    await db.query('GRANT EXECUTE ON FUNCTION public.lwc_authenticated_customer() TO ' + role);
     // CI's disposable database superuser can SET ROLE; production must grant a
     // narrow connection role explicitly using a separately reviewed runbook.
     await db.query('COMMIT');

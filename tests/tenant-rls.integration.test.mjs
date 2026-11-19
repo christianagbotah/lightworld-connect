@@ -25,6 +25,7 @@ test('restricted PostgreSQL partner reader sees only assigned tenant rows and ca
     const slug = randomUUID().replaceAll('-','').slice(0,16);
     const testRole = 'lwc_rls_ci_' + slug;
     const customerA = randomUUID(), customerB = randomUUID();
+    const tokenA='4'.repeat(64), tokenB='5'.repeat(64);
     const orgA = randomUUID(), orgB = randomUUID();
     const siteA = randomUUID(), siteB = randomUUID();
 
@@ -34,6 +35,10 @@ test('restricted PostgreSQL partner reader sees only assigned tenant rows and ca
       'INSERT INTO customers(id,email,display_name) VALUES ($1,$2,$3),($4,$5,$6)',
       [customerA,'rls-a-'+slug+'@example.invalid','RLS Reader A',
        customerB,'rls-b-'+slug+'@example.invalid','RLS Reader B'],
+    );
+    await client.query(
+      "INSERT INTO customer_sessions(token_hash,customer_id,expires_at) VALUES ($1,$2,now()+interval '2 days'),($3,$4,now()+interval '2 days')",
+      [tokenA,customerA,tokenB,customerB],
     );
     await client.query(
       "INSERT INTO organizations(id,name,kind,status) VALUES ($1,$2,'partner','pending'),($3,$4,'partner','pending')",
@@ -65,6 +70,7 @@ test('restricted PostgreSQL partner reader sees only assigned tenant rows and ca
     await client.query(
       'GRANT SELECT ON organizations, organization_memberships, organization_contacts, sites, gateways, partner_settlements TO ' + testRole,
     );
+    await client.query('GRANT EXECUTE ON FUNCTION public.lwc_authenticated_customer() TO ' + testRole);
     await client.query('SET LOCAL ROLE ' + testRole);
     const currentRole = await client.query('SELECT current_user');
     assert.equal(currentRole.rows[0].current_user,testRole);
@@ -73,6 +79,8 @@ test('restricted PostgreSQL partner reader sees only assigned tenant rows and ca
     assert.equal(missingPrincipal.rowCount,0,'Missing tenant context must see zero rows.');
 
     await client.query("SELECT set_config('lwc.customer_id',$1,true)",[customerA]);
+    assert.equal((await client.query('SELECT 1 FROM organizations')).rowCount,0);
+    await client.query("SELECT set_config('lwc.session_hash',$1,true)",[tokenA]);
     const tables = [
       ['organizations','id',orgA], ['organization_contacts','organization_id',orgA],
       ['organization_memberships','organization_id',orgA], ['sites','id',siteA],
@@ -84,6 +92,8 @@ test('restricted PostgreSQL partner reader sees only assigned tenant rows and ca
       assert.equal(result.rows[0].id,expected,table+' selected a foreign tenant');
     }
     await client.query("SELECT set_config('lwc.customer_id',$1,true)",[customerB]);
+    assert.deepEqual((await client.query('SELECT id FROM organizations')).rows.map(r=>r.id),[orgA]);
+    await client.query("SELECT set_config('lwc.session_hash',$1,true)",[tokenB]);
     const other = await client.query('SELECT id FROM organizations');
     assert.deepEqual(other.rows.map(row=>row.id),[orgB]);
     const otherContacts = await client.query('SELECT organization_id FROM organization_contacts');

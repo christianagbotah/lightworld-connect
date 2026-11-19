@@ -24,7 +24,7 @@ export async function GET() {
     const current = await currentCustomer();
     if (!current) return NextResponse.json({ error: 'Sign in to view sandbox checkouts.' }, { status: 401, headers });
     return NextResponse.json({
-      testOnly: true, realPayment: false, checkouts: await listSandboxIntents(current.account.id),
+      testOnly: true, realPayment: false, checkouts: await listSandboxIntents(current.account.id,current.tokenHash),
     }, { headers });
   } catch {
     return NextResponse.json({ error: 'Unable to load internal sandbox checkouts.' }, { status: 503, headers });

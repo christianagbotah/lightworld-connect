@@ -23,7 +23,7 @@ export async function GET() {
   try {
     const current = await currentCustomer();
     if (!current) return NextResponse.json({ error: 'Sign in to view saved quotes.' }, { status: 401, headers });
-    const quotes = await listDemoQuotes(current.account.id);
+    const quotes = await listDemoQuotes(current.account.id,current.tokenHash);
     return NextResponse.json({ demo: true, quotes }, { headers });
   } catch {
     return NextResponse.json({ error: 'Unable to load saved demo quotes.' }, { status: 503, headers });

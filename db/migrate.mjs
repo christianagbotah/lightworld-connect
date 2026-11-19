@@ -25,6 +25,7 @@ const migrations = [
   ['0008_sandbox_payments', 'db/migrations/0008_sandbox_payments.sql'],
   ['0009_partner_rls', 'db/migrations/0009_partner_rls.sql'],
   ['0010_customer_rls', 'db/migrations/0010_customer_rls.sql'],
+  ['0011_session_bound_rls', 'db/migrations/0011_session_bound_rls.sql'],
 ];
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 1, connectionTimeoutMillis: 5000 });
 const client = await pool.connect();

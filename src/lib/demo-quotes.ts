@@ -112,11 +112,11 @@ export async function createDemoQuote(customerId: string, payload: Record<string
   });
 }
 
-export async function listDemoQuotes(customerId: string): Promise<DemoQuote[]> {
+export async function listDemoQuotes(customerId: string, sessionTokenHash: string): Promise<DemoQuote[]> {
   const sql = `SELECT id,plan_id,plan_label,channel,hotspot_id,quantity,unit_price_pesewas,total_pesewas,request_hash,created_at,expires_at
      FROM demo_customer_quotes WHERE customer_id=$1 ORDER BY created_at DESC,id DESC LIMIT 20`;
   const result = process.env.LWC_TENANT_READER_ROLE
-    ? await withTenantReader(customerId, (reader) => reader.query<QuoteRow>(sql,[customerId]))
+    ? await withTenantReader(customerId, sessionTokenHash, (reader) => reader.query<QuoteRow>(sql,[customerId]))
     : await getDatabase().query<QuoteRow>(sql,[customerId]);
   return result.rows.map(render);
 }

@@ -105,10 +105,10 @@ export async function createSandboxIntent(
   });
 }
 
-export async function listSandboxIntents(customerId: string): Promise<SandboxIntent[]> {
+export async function listSandboxIntents(customerId: string, sessionTokenHash: string): Promise<SandboxIntent[]> {
   const sql = 'SELECT ' + FIELDS + ' FROM sandbox_payment_intents WHERE customer_id=$1 ORDER BY created_at DESC,id DESC LIMIT 30';
   const result = process.env.LWC_TENANT_READER_ROLE
-    ? await withTenantReader(customerId, (reader) => reader.query<IntentRow>(sql,[customerId]))
+    ? await withTenantReader(customerId, sessionTokenHash, (reader) => reader.query<IntentRow>(sql,[customerId]))
     : await getDatabase().query<IntentRow>(sql,[customerId]);
   return result.rows.map(render);
 }

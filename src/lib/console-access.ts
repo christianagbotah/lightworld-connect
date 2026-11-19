@@ -106,7 +106,12 @@ export async function listConsoleOrganizations(principal: ConsolePrincipal): Pro
        ORDER BY o.created_at DESC,o.id DESC LIMIT 100`,
     )
     : await (process.env.LWC_TENANT_READER_ROLE
-      ? withTenantReader(principal.customerId, (reader) => reader.query<OrgRow>(
+      ? (async () => {
+        const current = await currentCustomer();
+        if (!current || current.account.id !== principal.customerId) {
+          throw new InputError('Sign in again to access partner data.', 401);
+        }
+        return withTenantReader(principal.customerId, current.tokenHash, (reader) => reader.query<OrgRow>(
         `SELECT o.id,o.name,o.kind,o.status,o.created_at,
           c.contact_email,c.website_url,c.support_phone,c.address_text,m.role
          FROM organizations o
@@ -116,7 +121,8 @@ export async function listConsoleOrganizations(principal: ConsolePrincipal): Pro
            AND o.kind IN ('partner','enterprise') AND o.status <> 'suspended'
          ORDER BY o.created_at DESC,o.id DESC LIMIT 100`,
         [principal.customerId],
-      ))
+      ));
+      })()
       : db.query<OrgRow>(
         `SELECT o.id,o.name,o.kind,o.status,o.created_at,
           c.contact_email,c.website_url,c.support_phone,c.address_text,m.role

@@ -76,3 +76,8 @@ Migration `0008_sandbox_payments` creates isolated, immutable quote-derived test
 - Read-only policies now cover core customer-owned objects and demonstration payment records as well as partner tables. They use a request-scoped customer UUID under the database's RLS evaluation.
 - The account's saved quote and test checkout listing paths execute with `withTenantReader` if a separate reader role is configured, so the PostgreSQL privilege boundary is exercised in end-to-end CI.
 - A fail-closed role assertion rejects a superuser, RLS bypass user, owner of protected relations or disabled row security. Other application queries still run as the existing dev DB owner. Production must remove that privilege before serving real customer data.
+
+## Development increment 0011 — session-verified tenant context
+- Replaces arbitrary customer-ID GUC predicates with `public.lwc_authenticated_customer()`, a strictly scoped SECURITY DEFINER SQL function reading current non-revoked customer sessions.
+- The restricted read helper uses a read-only transaction with the validated role and the current authenticated session digest, verifies the session belongs to the requested customer, and relies on RLS to enforce row visibility.
+- A forged customer-ID GUC does not change identity. Expiry/revocation immediately prevents future restricted reads; tests include revoked and forged sessions. Default privileged runtime/write paths remain an explicitly documented launch blocker.

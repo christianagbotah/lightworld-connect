@@ -25,6 +25,7 @@ test('restricted reader isolates quote, sandbox, devices and payment records by 
     const slug = randomUUID().replaceAll('-','').slice(0,16);
     const role = 'lwc_test_customer_' + slug;
     const customerA = randomUUID(), customerB = randomUUID();
+    const tokenA = '1'.repeat(64), tokenB = '2'.repeat(64);
     const quoteA = randomUUID(), quoteB = randomUUID();
     const intentA = randomUUID(), intentB = randomUUID();
     const deviceA = randomUUID(), deviceB = randomUUID();
@@ -38,6 +39,10 @@ test('restricted reader isolates quote, sandbox, devices and payment records by 
       'INSERT INTO customers(id,email,display_name) VALUES ($1,$2,$3),($4,$5,$6)',
       [customerA,'rls-customer-a-'+slug+'@example.invalid','Customer A',
        customerB,'rls-customer-b-'+slug+'@example.invalid','Customer B'],
+    );
+    await client.query(
+      "INSERT INTO customer_sessions(token_hash,customer_id,expires_at) VALUES ($1,$2,now()+interval '2 days'),($3,$4,now()+interval '2 days')",
+      [tokenA,customerA,tokenB,customerB],
     );
     await client.query(
       'INSERT INTO customer_devices(id,customer_id,device_kind) VALUES ($1,$2,$3),($4,$5,$6)',
@@ -96,6 +101,7 @@ test('restricted reader isolates quote, sandbox, devices and payment records by 
 
     await client.query('CREATE ROLE '+role+' NOLOGIN NOBYPASSRLS');
     await client.query('GRANT SELECT ON customers,customer_devices,demo_customer_quotes,sandbox_payment_intents,sandbox_payment_events,orders,entitlements TO '+role);
+    await client.query('GRANT EXECUTE ON FUNCTION public.lwc_authenticated_customer() TO '+role);
     await client.query('SET LOCAL ROLE '+role);
 
     // An unset principal cannot read any customer-owned objects.
@@ -105,7 +111,12 @@ test('restricted reader isolates quote, sandbox, devices and payment records by 
         table+' exposed customer data without an authenticated principal');
     }
 
+    // A forged customer UUID cannot grant access without the matching session.
     await client.query("SELECT set_config('lwc.customer_id',$1,true)",[customerA]);
+    assert.equal((await client.query('SELECT 1 FROM demo_customer_quotes')).rowCount,0);
+    await client.query("SELECT set_config('lwc.session_hash',$1,true)",['3'.repeat(64)]);
+    assert.equal((await client.query('SELECT 1 FROM demo_customer_quotes')).rowCount,0);
+    await client.query("SELECT set_config('lwc.session_hash',$1,true)",[tokenA]);
     const visibleA = [
       ['customers','id',customerA],['customer_devices','id',deviceA],
       ['demo_customer_quotes','id',quoteA],['sandbox_payment_intents','id',intentA],
@@ -116,7 +127,10 @@ test('restricted reader isolates quote, sandbox, devices and payment records by 
       const rows = await client.query('SELECT '+column+' AS id FROM '+table);
       assert.deepEqual(rows.rows.map(row=>row.id),[expected],table+' did not enforce tenant A');
     }
+    // Changing lwc.customer_id alone does NOT switch the database identity.
     await client.query("SELECT set_config('lwc.customer_id',$1,true)",[customerB]);
+    assert.deepEqual((await client.query('SELECT id FROM demo_customer_quotes')).rows.map(r=>r.id),[quoteA]);
+    await client.query("SELECT set_config('lwc.session_hash',$1,true)",[tokenB]);
     const visibleB = [
       ['customers','id',customerB],['customer_devices','id',deviceB],
       ['demo_customer_quotes','id',quoteB],['sandbox_payment_intents','id',intentB],
@@ -127,6 +141,14 @@ test('restricted reader isolates quote, sandbox, devices and payment records by 
       const rows = await client.query('SELECT '+column+' AS id FROM '+table);
       assert.deepEqual(rows.rows.map(row=>row.id),[expected],table+' did not enforce tenant B');
     }
+    // Revoking B's actual session immediately removes database visibility.
+    await client.query('RESET ROLE');
+    await client.query('UPDATE customer_sessions SET revoked_at=now() WHERE token_hash=$1',[tokenB]);
+    await client.query('SET LOCAL ROLE '+role);
+    assert.equal((await client.query('SELECT id FROM demo_customer_quotes')).rowCount,0);
+    assert.equal((await client.query('SELECT id FROM sandbox_payment_intents')).rowCount,0);
+    assert.equal((await client.query('SELECT public.lwc_authenticated_customer()')).rows[0].lwc_authenticated_customer,null);
+
     // Customer identity/secrets must not be part of a partner/customer read role.
     await client.query('SAVEPOINT credential_denial');
     await assert.rejects(client.query('SELECT password_hash FROM customer_credentials'),

@@ -7,9 +7,13 @@ import { isUuid } from './console-policy';
 // No customer-controlled name or value enters the SQL role identifier.
 export async function withTenantReader<T>(
   authenticatedCustomerId: string,
+  sessionTokenHash: string,
   work: (client: PoolClient) => Promise<T>,
 ): Promise<T> {
   if (!isUuid(authenticatedCustomerId)) throw new Error('Invalid authenticated tenant principal.');
+  if (!/^[a-f0-9]{64}$/.test(sessionTokenHash)) {
+    throw new Error('An authenticated session hash is required for restricted reads.');
+  }
   const role = process.env.LWC_TENANT_READER_ROLE;
   if (!role || !/^[a-z_][a-z0-9_]{0,62}$/.test(role)) {
     throw new Error('A dedicated tenant reader role has not been safely configured.');
@@ -42,7 +46,15 @@ export async function withTenantReader<T>(
         Number(verified.owned_table_count) > 0) {
       throw new Error('Configured tenant reader is not a restricted RLS-safe database role.');
     }
-    await client.query("SELECT set_config('lwc.customer_id',$1,true)",[authenticatedCustomerId]);
+    // The database binds identity to the opaque session's server-side
+    // customer record, rather than trusting an arbitrary customer-id GUC.
+    await client.query("SELECT set_config('lwc.session_hash',$1,true)",[sessionTokenHash]);
+    const identity = await client.query<{ authenticated_id: string | null }>(
+      'SELECT public.lwc_authenticated_customer() AS authenticated_id',
+    );
+    if (identity.rows[0]?.authenticated_id !== authenticatedCustomerId) {
+      throw new Error('The restricted reader session is invalid, revoked or belongs to another account.');
+    }
     const result = await work(client);
     await client.query('COMMIT');
     return result;

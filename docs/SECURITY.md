@@ -92,3 +92,10 @@ This repository is an **unconnected demo**. It is not permitted to accept real c
 - `withTenantReader` fails closed if the configured role is a superuser, owns tenant tables, has `BYPASSRLS`, or has disabled `row_security`. Its SQL runs inside a read-only, transaction-scoped role and context.
 - CI grants only the necessary SELECT tables for the account and organization screens; it never grants passwords, account sessions, TOTP seeds or provider credentials.
 - **This is not yet a complete production-grade tenant identity binding.** A PostgreSQL custom GUC is writable from SQL by the role and cannot safely substitute for cryptographically verified session claims under SQL injection. The current default owner-role database pool and many write paths still bypass these read-only policies.
+
+### Security-definer session identity for tenant RLS (increment 0011)
+- Customer and partner RLS predicates now call `public.lwc_authenticated_customer()`. The function resolves the customer from a current, unrevoked, unexpired opaque session digest in the private `customer_sessions` table.
+- It has a fixed search path, qualified table reference, no arbitrary customer-ID argument and no default PUBLIC execution privilege. CI grants its execution only to the restricted test role.
+- The reader supplies the authenticated session digest as a transaction-local setting, checks the database-resolved customer matches the application identity and runs the query read-only. Changing `lwc.customer_id` no longer grants unauthorized tenant data.
+- CI covers forged IDs, unknown session hashes, session invalidation, restricted-role privilege denials and isolation of partner and customer data.
+- **Still needed before production:** application DB owner must not be used for runtime queries; remove broad runtime SQL grants, secure session secret storage/logging, ensure all write transactions use least-privilege identities and independently assess the SECURITY DEFINER function and RLS policies.
