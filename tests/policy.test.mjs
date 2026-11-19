@@ -13,6 +13,9 @@ test('Wi-Fi orders require a hotspot and eSIM orders do not accept one', () => {
   assert.throws(() => validateDemoOrder({ planId: 'wifi-day', quantity: 1 }), /hotspot/);
   assert.equal(validateDemoOrder({ planId: 'wifi-day', quantity: 1, hotspotId: 'pilot-accra-a' }).hotspotId, 'pilot-accra-a');
   assert.throws(() => validateDemoOrder({ planId: 'esim-pro', hotspotId: 'pilot-accra-a' }), /eSIM/);
+  assert.throws(() => validateDemoOrder({ planId: 'esim-pro', hotspotId: '' }), /hotspot/);
+  assert.throws(() => validateDemoOrder({ planId: 'esim-pro', hotspotId: 0 }), /hotspot/);
+  assert.throws(() => validateDemoOrder({ planId: 'wifi-day', hotspotId: {} }), /hotspot/);
 });
 
 test('unknown plans and unsafe quantities are rejected', () => {

@@ -28,13 +28,15 @@ export function validateDemoOrder(input: unknown): DemoOrderInput {
   if (!plan) throw new RangeError('Unknown plan');
   const quantity = candidate.quantity === undefined ? 1 : candidate.quantity;
   calculateTotalPesewas(plan.amountPesewas, quantity);
-  if (candidate.hotspotId && typeof candidate.hotspotId !== 'string') {
+  if (candidate.hotspotId !== undefined && (
+    typeof candidate.hotspotId !== 'string' || candidate.hotspotId.length < 1 || candidate.hotspotId.length > 120
+  )) {
     throw new TypeError('Invalid hotspot identifier');
   }
   if (plan.channel === 'wifi' && !candidate.hotspotId) {
     throw new TypeError('A participating hotspot must be selected for Wi-Fi');
   }
-  if (plan.channel === 'esim' && candidate.hotspotId) {
+  if (plan.channel === 'esim' && candidate.hotspotId !== undefined) {
     throw new TypeError('Mobile eSIM orders must not be tied to Wi-Fi hotspots');
   }
   return { planId: plan.id, quantity, ...(candidate.hotspotId ? { hotspotId: candidate.hotspotId } : {}) };

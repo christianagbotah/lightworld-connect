@@ -34,6 +34,10 @@ export default function ConnectDashboard() {
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<SimulatedOrder | null>(null);
   const [error, setError] = useState('');
+  const [quoteKey, setQuoteKey] = useState('');
+  const [quoteSaving, setQuoteSaving] = useState(false);
+  const [quoteSaved, setQuoteSaved] = useState<string | null>(null);
+  const [quoteError, setQuoteError] = useState('');
   const filteredPlans = useMemo(() => plans.filter((p) => filter === 'all' || p.channel === filter), [filter]);
 
   function openCheckout(plan: Plan) {
@@ -42,6 +46,36 @@ export default function ConnectDashboard() {
     setHotspotId(hotspots[0].id);
     setResult(null);
     setError('');
+    setQuoteKey(crypto.randomUUID());
+    setQuoteSaved(null);
+    setQuoteError('');
+  }
+
+  async function saveDemoQuote() {
+    if (!selected || !quoteKey) return;
+    setQuoteSaving(true);
+    setQuoteSaved(null);
+    setQuoteError('');
+    try {
+      const response = await fetch('/api/account/quotes', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          idempotencyKey: quoteKey, planId: selected.id, quantity,
+          ...(selected.channel === 'wifi' ? { hotspotId } : {}),
+        }),
+      });
+      const payload = await response.json() as { quote?: { id: string }; error?: string };
+      if (!response.ok || !payload.quote) {
+        throw new Error(response.status === 401
+          ? 'Sign in to your customer account to save this selection.'
+          : payload.error || 'Unable to save demo selection.');
+      }
+      setQuoteSaved(payload.quote.id);
+    } catch (cause) {
+      setQuoteError(cause instanceof Error ? cause.message : 'Unable to save demo selection.');
+    } finally {
+      setQuoteSaving(false);
+    }
   }
 
   async function simulatePurchase() {
@@ -238,15 +272,15 @@ export default function ConnectDashboard() {
             <div className="modal-row">
               <span>Quantity</span>
               <div className="stepper">
-                <button aria-label="Decrease quantity" disabled={quantity === 1} onClick={() => setQuantity((v) => Math.max(1, v - 1))}>−</button>
+                <button aria-label="Decrease quantity" disabled={quantity === 1} onClick={() => { setQuantity((v) => Math.max(1, v - 1)); setQuoteKey(crypto.randomUUID()); setQuoteSaved(null); }}>−</button>
                 <span>{quantity}</span>
-                <button aria-label="Increase quantity" disabled={quantity === 5} onClick={() => setQuantity((v) => Math.min(5, v + 1))}>+</button>
+                <button aria-label="Increase quantity" disabled={quantity === 5} onClick={() => { setQuantity((v) => Math.min(5, v + 1)); setQuoteKey(crypto.randomUUID()); setQuoteSaved(null); }}>+</button>
               </div>
             </div>
             {selected.channel === 'wifi' ? (
               <div style={{ margin: '21px 0' }}>
                 <label className="field-label" htmlFor="sim-hotspot">Illustrative hotspot</label>
-                <select id="sim-hotspot" className="field-select" value={hotspotId} onChange={(e) => setHotspotId(e.target.value)}>
+                <select id="sim-hotspot" className="field-select" value={hotspotId} onChange={(e) => { setHotspotId(e.target.value); setQuoteKey(crypto.randomUUID()); setQuoteSaved(null); }}>
                   {hotspots.map((h) => <option value={h.id} key={h.id}>{h.name}</option>)}
                 </select>
               </div>
@@ -261,6 +295,18 @@ export default function ConnectDashboard() {
               {submitting ? <Loader2 size={16} className="animate-spin"/> : <Zap size={16}/>}
               {submitting ? 'Running simulation…' : 'Run safe checkout simulation'}
             </button>
+            <button className="btn btn-outline btn-full" disabled={submitting || quoteSaving}
+              onClick={() => void saveDemoQuote()} style={{ marginTop: 10 }}>
+              {quoteSaving ? <Loader2 size={16} className="animate-spin"/> : <UserRound size={16}/>}
+              {quoteSaving ? 'Saving demo quote…' : 'Save this demo quote to my account'}
+            </button>
+            {quoteSaved && <div className="alert" role="status">
+              <strong><CheckCircle2 size={15} style={{ display: 'inline', verticalAlign: 'middle' }}/> Saved to your account</strong>
+              Quote {quoteSaved.slice(0, 8)}. Not paid or activated. <Link href="/account">View saved quotes</Link>
+            </div>}
+            {quoteError && <div className="alert" role="alert" style={{ borderColor: '#aa5b5b', background: '#47202a', color: '#ffd0d0' }}>
+              {quoteError} <Link href="/account" style={{ textDecoration: 'underline', color: '#ffffff' }}>Open account</Link>
+            </div>}
             {result ? <div className="alert" role="status"><strong><CheckCircle2 size={15} style={{ display: 'inline', verticalAlign: 'middle' }} /> {result.confirmation}</strong>Quote: {result.totalFormatted}. No real payment occurred. No eSIM or Wi-Fi access has been provisioned.</div> : null}
             {error ? <div className="alert" style={{ borderColor: '#aa5b5b', background: '#47202a', color: '#ffd0d0' }} role="alert">{error}</div> : null}
           </div>

@@ -42,3 +42,10 @@ This repository is an **unconnected demo**. It is not permitted to accept real c
 - A separate PostgreSQL migration adds `customers.email_verified_at` and purpose-bound single-use hashed security tokens.
 - CI runs isolated Mailpit, confirms SMTP delivery, checks one-time email verification and replay rejection, checks password recovery for existing/unknown addresses, and confirms reset/change revoke old sessions.
 - Real outbound email, payment settlement and telecom provisioning remain off in the default environment.
+
+### Saved demo quote safety
+- The quote table has database CHECK constraints preventing paid or provisioned values. It is strictly distinct from commercial `orders` and `entitlements`.
+- Prices, totals and hotspot identity are validated on the server; client-supplied prices and customer IDs are ignored.
+- The write endpoint validates the browser Origin, derives account identity only from the session, enforces idempotency and a per-account hourly write limit, and audits new quotes.
+- GitHub Actions checks quote replay, mismatch rejection, forged customer/price inputs, cross-account isolation and zero commercial order/entitlement side effects.
+- The public, stateless demo order simulator also enforces browser Origin checks and a strict 8 KB JSON input limit, and rejects malformed hotspot inputs.

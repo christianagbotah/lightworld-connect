@@ -13,9 +13,11 @@
 
 ## 1. Real platform foundation
 - [x] Customer email registration, password hashing, account profile and revocable sessions.
-- [ ] Email ownership verification, password recovery, MFA and partner/admin RBAC.
+- [x] Email ownership verification and password recovery for isolated staging, with SMTP explicitly disabled by default.
+- [ ] MFA, device/session controls, production abuse defenses and partner/admin RBAC.
 - [x] Explicit transactional PostgreSQL migrations; customer account session/audit transactions.
-- [ ] End-to-end order/payment idempotency, tenant row-level security and ledger reconciliation.
+- [x] Idempotent, authenticated, tenant-scoped **demo quote** persistence and history (no payment/order/entitlement).
+- [ ] End-to-end **real** order/payment idempotency, tenant row-level security and ledger reconciliation.
 - [ ] Payment sandbox initiation and signed webhook processing.
 - [ ] Partner contracts and supplier inventory mapping.
 - [ ] eSIM activation tokens stored encrypted, not returned in logs.
@@ -46,5 +48,3 @@
 
 ## 6. Proposals and scaled rollout
 - [ ] Prepare regulatory and wholesale proposals **after** product demo is built, as directed by project owner.
-
-- [x] Development email confirmation, SMTP staging transport, one-time password recovery, password change/session revocation and Mailpit CI coverage (not production-authorized).

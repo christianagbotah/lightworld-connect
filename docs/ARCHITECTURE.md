@@ -41,3 +41,9 @@ See ROADMAP and SECURITY. No supplier credentials, payment endpoints or real rou
 - `/api/auth/*` and `/api/account` run in Node, use parameterized SQL, a DB-backed revocable HttpOnly session and same-origin writes. Customers remain `unverified` and have no partner or admin role.
 - The Next.js customer page lives at `/account`, while the public storefront, captive portal and admin **demo** remain strictly non-operational for telecom and payments.
 - Mobile apps will require a separately designed token/device flow; browser cookies must not be repurposed as long-lived mobile credentials.
+
+## Development increment: account security and demo quote lifecycle
+- Migration `0003_account_security` adds independent `email_verified_at` and single-use purpose-bound hashed verification/reset challenges. SMTP uses encrypted transport except an explicitly loopback-only test mail catcher. Password updates revoke sessions transactionally.
+- Migration `0004_demo_customer_quotes` creates a **separate simulation-only table**, not real `orders`. It stores server-validated snapshots, never has a paid/provisioned status, and has customer/key uniqueness, idempotent replay and a per-account write cap.
+- API customer identity always comes from a server-validated HttpOnly session; callers cannot choose another customer. Demo quote history is scoped to the current customer. The storefront only saves this record when explicitly asked.
+- Neither SMTP validation nor a saved demo quote is a telecom license, an order payment, an entitlement or a gateway authorization. All real-provider integrations remain unavailable.

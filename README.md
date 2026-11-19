@@ -2,7 +2,7 @@
 
 A standalone, Ghana-first **hybrid eSIM + cloud-managed Wi-Fi** platform for Lightworld Technologies Ltd.
 
-**Status:** Private development prototype. The storefront, captive portal, mock checkout and network dashboards are demonstrations. PostgreSQL-backed customer account registration, sign-in and profiles are implemented for isolated development only. No live telecom provisioning, RADIUS gateway, payment capture, regulatory authorization, or production deployment is connected.
+**Status:** Private development prototype. The storefront, captive portal, mock checkout and network dashboards are demonstrations. PostgreSQL-backed customer accounts, email verification/recovery and saved demonstration quotes are implemented for isolated development only. No live telecom provisioning, RADIUS gateway, payment capture, regulatory authorization, or production deployment is connected.
 
 ## Local development
 
@@ -20,10 +20,11 @@ Open `http://localhost:3000`.
 
 - `/` — customer storefront, eSIM plans, hotspot selection and simulated checkout.
 - `/portal` — captive-portal demonstration for users without SIM/eSIM.
-- `/account` — customer registration/sign-in/profile, requires configured isolated PostgreSQL.
+- `/account` — customer identity, email confirmation/recovery, profile, security and saved demo quotes (isolated PostgreSQL).
 - `/admin` — demo network operations centre for locations, orders and provider status.
 - `/api/catalog`, `/api/hotspots`, `/api/health` — read-only demo endpoints.
-- `/api/auth/register`, `/api/auth/login`, `/api/auth/logout`, `/api/account` — DB-backed customer identity endpoints, fail closed without DATABASE_URL.
+- `/api/auth/register`, `/api/auth/login`, `/api/auth/logout`, `/api/auth/email/*`, `/api/auth/password/*`, `/api/account` — DB-backed customer identity and recovery endpoints, fail closed without DATABASE_URL.
+- `/api/account/quotes` — authenticated, idempotent **demo quote** save/history with server-side price snapshots. Requires NEXT_PUBLIC_DEMO_MODE=true, never charges or provisions.
 - `/api/demo/orders` — validation-only order simulation. **No customer charges or provisioning.**
 - `db/schema.sql`, `db/migrations/` and `db/migrate.mjs` — explicit, transaction-safe PostgreSQL migrations.
 - `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, `docs/SECURITY.md` — implementation guidance and security gates.
@@ -52,11 +53,14 @@ npm run dev
 
 The migration script acquires a PostgreSQL advisory lock, applies each migration in a transaction, and records applied versions. Running it twice skips already-applied migrations. The explicit `ALLOW_CONNECT_DB_MIGRATE=yes` confirmation prevents accidental schema changes. Set `APP_ORIGIN` to the precise HTTPS origin **before any production-like testing**; production-mode mutation endpoints fail closed if it is absent.
 
-Registration is email/password only for the first increment. Customer email ownership and identity are **not yet verified**, so accounts may not purchase, provision telecom service or access partner/admin operations. Sessions use a random opaque 256-bit token in an HttpOnly cookie, with only its SHA-256 digest stored in the DB. Session expiry is 7 days, and logout revokes the server-side record. Passwords are salted and hashed using Node scrypt. Authenticated profile updates and sign-in audit logs are stored transactionally.
+Registration is email/password with optional, explicitly configured SMTP ownership verification. Email ownership and regulated customer identity are **separate**; even a verified email does not authorize paid purchases, telecom provisioning or partner/admin operations. Sessions use a random opaque 256-bit token in an HttpOnly cookie, with only its SHA-256 digest stored in the DB. Session expiry is 7 days, and logout revokes the server-side record. Passwords are salted and hashed using Node scrypt. Authenticated profile updates and sign-in audit logs are stored transactionally.
 
-The isolated-DB rollback test is opt-in by setting `TEST_DATABASE_URL` to a known disposable database with both migrations applied. The full HTTP account regression suite is opt-in via `SMOKE_BASE_URL` and refuses non-loopback addresses. GitHub Actions now runs PostgreSQL 16, explicit migrations, transactional tests, a production-mode Next server on loopback, and the end-to-end session/cookie/origin tests. Local unit tests do not touch a database or HTTP server unless explicitly configured.
+The isolated-DB rollback test is opt-in by setting `TEST_DATABASE_URL` to a known disposable database with all migrations applied. The full HTTP account regression suite is opt-in via `SMOKE_BASE_URL` and refuses non-loopback addresses. GitHub Actions now runs PostgreSQL 16, explicit migrations, transactional tests, a production-mode Next server on loopback, and the end-to-end session/cookie/origin tests. Local unit tests do not touch a database or HTTP server unless explicitly configured.
 
-**Not yet built:** email verification, reset flow, partner/admin RBAC, provider-verified payments, webhook inbox/reconciliation, production monitoring, live eSIM/Wi-Fi integration or mobile binaries. The private development VPS is **not approved** as a public production host.
+**Not yet built:** MFA, partner/admin RBAC, provider-verified payments, production orders/entitlements, webhook inbox/reconciliation, production monitoring, live eSIM/Wi-Fi integration or mobile binaries. The private development VPS is **not approved** as a public production host.
 
 ### Account verification and password recovery (development)
 Explicitly apply migration `0003_account_security` after choosing an isolated PostgreSQL database; it adds email verification and one-time password-reset challenges. SMTP is disabled by default. To enable delivery in an authorized staging environment, set `SMTP_ENABLED=yes`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, `SMTP_USERNAME`, `SMTP_PASSWORD` (when required), and a canonical HTTPS `APP_ORIGIN`. Never commit these credentials. TLS/STARTTLS with certificate verification is mandatory outside the explicitly opted-in loopback Mailpit test setup. Verification links expire after 30 minutes; reset links after 15 minutes. Password changes or resets revoke all active sessions. Email ownership remains **separate from identity/KYC verification**. GitHub Actions runs SMTP and recovery regression tests against an isolated local Mailpit service.
+
+### Saved demonstration quotes (increment 0004)
+An authenticated customer can save a sample plan selection from the storefront and view the last 20 quotes on their account page. The server validates the plan, hotspot and quantity, calculates the amount in integer pesewas, saves a snapshot, and enforces a per-customer idempotency key and a 60-new-quotes-per-hour limit. Retrying with the same key returns the existing quote; reusing it for a different selection is rejected. Each quote is explicitly `simulated_only`, `paid=false`, `provisioned=false`, and **never creates an order, payment, or entitlement**. The endpoint requires a signed-in customer and `NEXT_PUBLIC_DEMO_MODE=true`. The feature is a transactional UI/UX rehearsal, not a licensed commercial service.

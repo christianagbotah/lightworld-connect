@@ -9,6 +9,10 @@ import {
 import './account.css';
 
 type Account = { id: string; email: string; displayName: string; identityStatus: string; emailVerified: boolean };
+type DemoQuote = {
+  id: string; planLabel: string; channel: 'wifi' | 'esim'; quantity: number;
+  totalFormatted: string; status: 'simulated_only'; createdAt: string; paid: false; provisioned: false;
+};
 type AccountResponse = {
   account?: Account | null;
   error?: string;
@@ -20,6 +24,7 @@ type Mode = 'register' | 'login' | 'forgot' | 'reset';
 export default function AccountPage() {
   const verificationAttempted = useRef(false);
   const [account, setAccount] = useState<Account | null>(null);
+  const [quotes, setQuotes] = useState<DemoQuote[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
@@ -44,6 +49,7 @@ export default function AccountPage() {
       }
       if (response.status === 401) {
         setAccount(null);
+        setQuotes([]);
         return;
       }
       if (!response.ok) throw new Error('The account service could not be reached.');
@@ -51,6 +57,16 @@ export default function AccountPage() {
       if (data.account) {
         setAccount(data.account);
         setProfileName(data.account.displayName);
+        setQuotes([]);
+        try {
+          const quoteResponse = await fetch('/api/account/quotes', { cache: 'no-store' });
+          if (quoteResponse.ok) {
+            const quoteData = await quoteResponse.json() as { quotes?: DemoQuote[] };
+            setQuotes(Array.isArray(quoteData.quotes) ? quoteData.quotes : []);
+          }
+        } catch {
+          // Saved demo quotes never block access to the customer account.
+        }
       }
     } catch {
       setError('Unable to reach the account service.');
@@ -119,8 +135,10 @@ export default function AccountPage() {
       const data = await response.json() as AccountResponse;
       if (!response.ok || !data.account) throw new Error(data.error || 'Unable to complete this request.');
       setAccount(data.account);
+      setQuotes([]);
       setProfileName(data.account.displayName);
       setPassword('');
+      await reload();
       setMessage(mode === 'register'
         ? data.verificationEmailStatus === 'sent'
           ? 'Your account was created. Check your inbox to verify your email.'
@@ -169,6 +187,7 @@ export default function AccountPage() {
       setRecoveryToken('');
       setNewPassword('');
       setAccount(null);
+      setQuotes([]);
       setMode('login');
       setMessage('Password changed. All old sessions are invalid. Sign in with your new password.');
     } catch (cause) {
@@ -215,6 +234,7 @@ export default function AccountPage() {
       setNewPassword('');
       setPassword('');
       setAccount(null);
+      setQuotes([]);
       setMode('login');
       setMessage('Password updated. All sessions have been signed out. Please sign in again.');
     } catch (cause) {
@@ -247,6 +267,7 @@ export default function AccountPage() {
       const response = await fetch('/api/auth/logout', { method: 'POST' });
       if (!response.ok) throw new Error('Unable to sign out.');
       setAccount(null);
+      setQuotes([]);
       setPassword('');
       setMode('login');
       setMessage('You have signed out.');
@@ -344,6 +365,20 @@ export default function AccountPage() {
                   <button type="submit" className="btn btn-outline btn-full" disabled={busy}><LockKeyhole size={16}/> Change password and sign out</button>
                 </form>
                 <div className="account-readonly"><small><strong>Identity review:</strong> {account.identityStatus}. Email confirmation does not approve regulatory identity or KYC.</small></div>
+                <div className="account-divider"/>
+                <h3 className="account-subheading">Saved demo quotes</h3>
+                <p className="account-panel-lead">These are example selections only. They are not payments, orders, SIM activations or Wi-Fi access passes.</p>
+                {quotes.length ? (
+                  <div className="account-quote-list">
+                    {quotes.map((quote) => (
+                      <div className="account-quote-item" key={quote.id}>
+                        <div><strong>{quote.planLabel} × {quote.quantity}</strong>
+                          <small>{quote.channel === 'wifi' ? 'Wi-Fi' : 'eSIM'} · {new Date(quote.createdAt).toLocaleDateString('en-GH')}</small></div>
+                        <div className="account-quote-value"><strong>{quote.totalFormatted}</strong><small>Simulation only</small></div>
+                      </div>
+                    ))}
+                  </div>
+                ) : <p className="account-muted">No saved demo quotes yet. Choose a sample plan on the storefront to save one.</p>}
                 <button className="account-logout" disabled={busy} onClick={() => void logout()}><LogOut size={16}/> Sign out securely</button>
               </div>
             ) : (
