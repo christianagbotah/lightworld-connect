@@ -47,3 +47,9 @@ See ROADMAP and SECURITY. No supplier credentials, payment endpoints or real rou
 - Migration `0004_demo_customer_quotes` creates a **separate simulation-only table**, not real `orders`. It stores server-validated snapshots, never has a paid/provisioned status, and has customer/key uniqueness, idempotent replay and a per-account write cap.
 - API customer identity always comes from a server-validated HttpOnly session; callers cannot choose another customer. Demo quote history is scoped to the current customer. The storefront only saves this record when explicitly asked.
 - Neither SMTP validation nor a saved demo quote is a telecom license, an order payment, an entitlement or a gateway authorization. All real-provider integrations remain unavailable.
+
+## Development increment: partner/platform operations roles
+- Migration `0005_partner_access` models `platform_staff`, scoped `organization_memberships`, and `organization_contacts`. Only existing verified customers may receive operator access; privileged role bootstrap is an explicit offline process.
+- `/console` is the authenticated operations UI. `/api/console/*` derives authorization from the current server-side session and never trusts a caller-supplied organization or role as authority. Non-platform reads use membership-scoped SQL; member assignments are transactional and audited.
+- Organization intake writes `pending` records; no site, gateway, carrier, payment, entitlement or partner settlement is activated. The public mock dashboard remains isolated at `/admin`.
+- This is application-layer tenant scoping for development. RLS with isolated database roles and formally approved admin bootstrapping/revocation, MFA and secure deployment remain mandatory production controls.

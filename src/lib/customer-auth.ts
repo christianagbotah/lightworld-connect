@@ -86,15 +86,15 @@ export async function loginCustomer(input: Record<string, unknown>): Promise<{ a
   });
 }
 
-export async function currentCustomer(): Promise<{ account: CustomerAccount; tokenHash: string } | null> {
+export async function currentCustomer(): Promise<{ account: CustomerAccount; tokenHash: string; sessionCreatedAt: Date } | null> {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
-  const result = await getDatabase().query<AccountRow>(
-    "SELECT c.id,c.email,c.display_name,c.identity_status,c.email_verified_at FROM customer_sessions s JOIN customers c ON c.id=s.customer_id WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at > now()",
+  const result = await getDatabase().query<AccountRow & { session_created_at: Date }>(
+    "SELECT s.created_at AS session_created_at,c.id,c.email,c.display_name,c.identity_status,c.email_verified_at FROM customer_sessions s JOIN customers c ON c.id=s.customer_id WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at > now()",
     [sha(token)],
   );
   if (!result.rows[0]) return null;
-  return { account: publicAccount(result.rows[0]), tokenHash: sha(token) };
+  return { account: publicAccount(result.rows[0]), tokenHash: sha(token), sessionCreatedAt: result.rows[0].session_created_at };
 }
 
 export async function revokeSession(tokenHash: string): Promise<void> {

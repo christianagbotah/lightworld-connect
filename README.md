@@ -2,7 +2,7 @@
 
 A standalone, Ghana-first **hybrid eSIM + cloud-managed Wi-Fi** platform for Lightworld Technologies Ltd.
 
-**Status:** Private development prototype. The storefront, captive portal, mock checkout and network dashboards are demonstrations. PostgreSQL-backed customer accounts, email verification/recovery and saved demonstration quotes are implemented for isolated development only. No live telecom provisioning, RADIUS gateway, payment capture, regulatory authorization, or production deployment is connected.
+**Status:** Private development prototype. The storefront, captive portal, mock checkout and network dashboards are demonstrations. PostgreSQL-backed customer accounts, email verification/recovery, saved demonstration quotes, and restricted partner/platform administration are implemented for isolated development only. No live telecom provisioning, RADIUS gateway, payment capture, regulatory authorization, or production deployment is connected.
 
 ## Local development
 
@@ -21,10 +21,12 @@ Open `http://localhost:3000`.
 - `/` — customer storefront, eSIM plans, hotspot selection and simulated checkout.
 - `/portal` — captive-portal demonstration for users without SIM/eSIM.
 - `/account` — customer identity, email confirmation/recovery, profile, security and saved demo quotes (isolated PostgreSQL).
-- `/admin` — demo network operations centre for locations, orders and provider status.
+- `/admin` — **public, unprivileged demo** network operations screen; not real administration.
+- `/console` — restricted platform/partner organization and membership console; requires an authorized, email-verified role.
 - `/api/catalog`, `/api/hotspots`, `/api/health` — read-only demo endpoints.
 - `/api/auth/register`, `/api/auth/login`, `/api/auth/logout`, `/api/auth/email/*`, `/api/auth/password/*`, `/api/account` — DB-backed customer identity and recovery endpoints, fail closed without DATABASE_URL.
 - `/api/account/quotes` — authenticated, idempotent **demo quote** save/history with server-side price snapshots. Requires NEXT_PUBLIC_DEMO_MODE=true, never charges or provisions.
+- `/api/console/self`, `/api/console/organizations`, `/api/console/organizations/[id]/members` — restricted, audited platform/partner operations.
 - `/api/demo/orders` — validation-only order simulation. **No customer charges or provisioning.**
 - `db/schema.sql`, `db/migrations/` and `db/migrate.mjs` — explicit, transaction-safe PostgreSQL migrations.
 - `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, `docs/SECURITY.md` — implementation guidance and security gates.
@@ -64,3 +66,18 @@ Explicitly apply migration `0003_account_security` after choosing an isolated Po
 
 ### Saved demonstration quotes (increment 0004)
 An authenticated customer can save a sample plan selection from the storefront and view the last 20 quotes on their account page. The server validates the plan, hotspot and quantity, calculates the amount in integer pesewas, saves a snapshot, and enforces a per-customer idempotency key and a 60-new-quotes-per-hour limit. Retrying with the same key returns the existing quote; reusing it for a different selection is rejected. Each quote is explicitly `simulated_only`, `paid=false`, `provisioned=false`, and **never creates an order, payment, or entitlement**. The endpoint requires a signed-in customer and `NEXT_PUBLIC_DEMO_MODE=true`. The feature is a transactional UI/UX rehearsal, not a licensed commercial service.
+
+### Secure operations console (development increment 0005)
+
+Migration `0005_partner_access` adds **offline-assigned platform administrator** roles, organization-scoped partner administrator/viewer memberships, and partner contact records. Registration never grants operations privileges. The console at `/console` requires a valid customer session, an email-verified account and a platform/partner role. The server scopes organization and member reads and writes by authorized membership; partner administrators can add **only viewers** to their own organization, and only the platform administrator can appoint another partner administrator or create a pending organization. A fresh sign-in within 30 minutes is required for privileged mutations. Organization creation **never activates an organization, gateway or payment provider**.
+
+A verified existing customer's first platform role can be assigned **only by an authorized operator** running an offline command after checking the intended database and user, and exporting these values in the operator's shell (never commit or log secrets):
+
+```bash
+# Only from an authorized isolated development shell with DATABASE_URL already configured
+LWC_ADMIN_EMAIL=verified-operator@example.com \
+LWC_ALLOW_ADMIN_BOOTSTRAP=I_UNDERSTAND_THIS_GRANTS_PLATFORM_ACCESS \
+npm run admin:bootstrap
+```
+
+The script fails closed without both the exact gate and a previously verified customer, writes an audit event, and is never exposed through HTTP. Do not run it against a shared/prod database without a separate approved access process. Production requires MFA, a formal operator approval/revocation workflow, tenant database RLS, penetration testing and an isolated application/database host before enabling real operations. The public `/admin` page is still a mock dashboard and must not be used to access customer records.

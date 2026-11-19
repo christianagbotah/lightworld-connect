@@ -1,0 +1,175 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import pg from 'pg';
+
+const base = process.env.SMOKE_BASE_URL;
+const database = process.env.TEST_DATABASE_URL;
+
+test('console roles prevent self-escalation, cross-partner access and live activation', {
+  skip: !base || !database,
+  timeout: 120_000,
+}, async () => {
+  const origin = new URL(base).origin;
+  const dbUrl = new URL(database);
+  if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin)
+      || !['localhost','127.0.0.1'].includes(dbUrl.hostname)) {
+    throw new Error('Privileged role tests require isolated loopback-only services.');
+  }
+  const pool = new pg.Pool({ connectionString: database, max: 1 });
+  const password = 'Isolated Console Suite Passphrase 2026!';
+  const suffix = randomUUID();
+
+  async function request(path, { method = 'GET', cookie, data, includeOrigin = true } = {}) {
+    const headers = {};
+    if (data !== undefined) headers['Content-Type'] = 'application/json';
+    if (includeOrigin) headers.Origin = origin;
+    if (cookie) headers.Cookie = cookie;
+    const response = await fetch(new URL(path, origin), {
+      method, headers, cache: 'no-store',
+      ...(data === undefined ? {} : { body: JSON.stringify(data) }),
+    });
+    return { status: response.status, body: await response.json(), cookie: response.headers.get('set-cookie')?.split(';')[0] };
+  }
+
+  async function register(label) {
+    const email = 'console-' + label + '-' + suffix + '@example.invalid';
+    const response = await request('/api/auth/register', {
+      method: 'POST',
+      data: { email, password, displayName: label + ' Console Test' },
+    });
+    assert.equal(response.status, 201, JSON.stringify(response.body));
+    assert.equal(response.body.account.emailVerified, false);
+    assert.equal(response.body.account.identityStatus, 'unverified');
+    return { id: response.body.account.id, email, cookie: response.cookie };
+  }
+
+  try {
+    const unauthed = await request('/api/console/self');
+    assert.equal(unauthed.status, 401);
+    assert.equal((await request('/api/console/organizations')).status, 401);
+
+    const admin = await register('platform');
+    const manager = await register('manager');
+    const viewer = await register('viewer');
+    const outsider = await register('outsider');
+
+    assert.equal((await request('/api/console/self', { cookie: admin.cookie })).status, 403);
+    assert.equal((await request('/api/console/organizations', {
+      method: 'POST', cookie: outsider.cookie,
+      data: { name: 'Unauthorized Organization', kind: 'partner', contactEmail: outsider.email, platformAdmin: true },
+    })).status, 403);
+
+    // Isolated test fixture ONLY: verified email ownership and staff role are inserted
+    // directly into the disposable CI DB; there is intentionally no public role API.
+    await pool.query(
+      'UPDATE customers SET email_verified_at=now() WHERE id = ANY($1::uuid[])',
+      [[admin.id,manager.id,viewer.id,outsider.id]],
+    );
+    const bootstrap = spawnSync(process.execPath, ['scripts/bootstrap-platform-admin.mjs'], {
+      encoding: 'utf8', timeout: 10000,
+      env: {
+        ...process.env,
+        DATABASE_URL: database,
+        LWC_ADMIN_EMAIL: admin.email,
+        LWC_ALLOW_ADMIN_BOOTSTRAP: 'I_UNDERSTAND_THIS_GRANTS_PLATFORM_ACCESS',
+      },
+    });
+    assert.equal(bootstrap.status, 0, bootstrap.stderr);
+    const adminSelf = await request('/api/console/self', { cookie: admin.cookie });
+    assert.equal(adminSelf.status, 200);
+    assert.equal(adminSelf.body.principal.platformAdmin, true);
+    assert.equal(adminSelf.body.principal.recentlyAuthenticated, true);
+    const outsiderSelf = await request('/api/console/self', { cookie: outsider.cookie });
+    assert.equal(outsiderSelf.status, 403);
+
+    const createInput = {
+      name: 'Partner Network ' + suffix, kind: 'partner',
+      contactEmail: 'office@example.invalid', websiteUrl: 'https://example.com',
+      supportPhone: '+233 24 555 1111', addressText: 'Accra, Ghana',
+      status: 'active', platformAdmin: true,
+    };
+    assert.equal((await request('/api/console/organizations', {
+      method: 'POST', cookie: admin.cookie, data: createInput, includeOrigin: false,
+    })).status, 403);
+    const created = await request('/api/console/organizations', {
+      method: 'POST', cookie: admin.cookie, data: createInput,
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    assert.equal(created.body.organization.status, 'pending');
+    assert.equal(created.body.organization.contactEmail, 'office@example.invalid');
+    const orgOne = created.body.organization.id;
+
+    // Recent sign-in is required before all privileged mutations.
+    const sessionHash = createHash('sha256').update(admin.cookie.split('=')[1]).digest('hex');
+    await pool.query("UPDATE customer_sessions SET created_at=now()-interval '31 minutes' WHERE token_hash=$1", [sessionHash]);
+    assert.equal((await request('/api/console/self', { cookie: admin.cookie })).status, 200);
+    assert.equal((await request('/api/console/organizations', {
+      method: 'POST', cookie: admin.cookie, data: createInput,
+    })).status, 403);
+    await pool.query('UPDATE customer_sessions SET created_at=now() WHERE token_hash=$1', [sessionHash]);
+
+    const second = await request('/api/console/organizations', {
+      method: 'POST', cookie: admin.cookie,
+      data: { name: 'Another Partner ' + suffix, kind: 'enterprise', contactEmail: 'other@example.invalid' },
+    });
+    assert.equal(second.status, 201);
+    const orgTwo = second.body.organization.id;
+
+    const memberPath = (id) => '/api/console/organizations/' + id + '/members';
+    const setMember = async (cookie, orgId, email, role) => await request(memberPath(orgId), {
+      method: 'POST', cookie, data: { email, role },
+    });
+    const makeManager = await setMember(admin.cookie, orgOne, manager.email, 'partner_admin');
+    const makeViewer = await setMember(admin.cookie, orgOne, viewer.email, 'partner_viewer');
+    assert.equal(makeManager.status, 200, JSON.stringify(makeManager.body));
+    assert.equal(makeViewer.status, 200);
+    assert.equal((await request('/api/console/self', { cookie: manager.cookie })).body.principal.platformAdmin, false);
+    assert.equal((await request('/api/console/self', { cookie: manager.cookie })).body.principal.memberships.length, 1);
+
+    const managerOrganizations = await request('/api/console/organizations', { cookie: manager.cookie });
+    assert.equal(managerOrganizations.status, 200);
+    assert.deepEqual(managerOrganizations.body.organizations.map((o) => o.id), [orgOne]);
+    assert.equal(managerOrganizations.body.organizations[0].role, 'partner_admin');
+    const viewerOrganizations = await request('/api/console/organizations', { cookie: viewer.cookie });
+    assert.deepEqual(viewerOrganizations.body.organizations.map((o) => o.id), [orgOne]);
+    assert.equal(viewerOrganizations.body.organizations[0].role, 'partner_viewer');
+
+    assert.equal((await request(memberPath(orgOne), { cookie: viewer.cookie })).status, 403);
+    assert.equal((await request(memberPath(orgTwo), { cookie: manager.cookie })).status, 403);
+    assert.equal((await setMember(manager.cookie, orgTwo, outsider.email, 'partner_viewer')).status, 403);
+    assert.equal((await setMember(manager.cookie, orgOne, outsider.email, 'partner_admin')).status, 403);
+    assert.equal((await setMember(manager.cookie, orgOne, manager.email, 'partner_viewer')).status, 403);
+    assert.equal((await setMember(viewer.cookie, orgOne, outsider.email, 'partner_viewer')).status, 403);
+    assert.equal((await setMember(admin.cookie, orgOne, outsider.email, 'platform_admin')).status, 400);
+    assert.equal((await request('/api/console/organizations', {
+      method: 'POST', cookie: manager.cookie, data: createInput,
+    })).status, 403);
+
+    const limitedViewer = await setMember(manager.cookie, orgOne, outsider.email, 'partner_viewer');
+    assert.equal(limitedViewer.status, 200);
+    assert.equal(limitedViewer.body.member.role, 'partner_viewer');
+    const outsiderOrganizations = await request('/api/console/organizations', { cookie: outsider.cookie });
+    assert.deepEqual(outsiderOrganizations.body.organizations.map((o) => o.id), [orgOne]);
+    const members = await request(memberPath(orgOne), { cookie: manager.cookie });
+    assert.equal(members.status, 200);
+    assert.equal(members.body.members.length, 3);
+
+    const noPrivilege = await pool.query('SELECT count(*)::int AS value FROM platform_staff WHERE customer_id=$1', [manager.id]);
+    assert.equal(noPrivilege.rows[0].value, 0);
+    const orgState = await pool.query('SELECT status FROM organizations WHERE id = ANY($1::uuid[])', [[orgOne,orgTwo]]);
+    assert.deepEqual(orgState.rows.map((r) => r.status), ['pending','pending']);
+    const siteRows = await pool.query('SELECT count(*)::int AS value FROM sites WHERE partner_organization_id=$1', [orgOne]);
+    assert.equal(siteRows.rows[0].value, 0);
+    const auditRows = await pool.query(
+      "SELECT count(*)::int AS value FROM audit_events WHERE organization_id=$1 AND action IN ('console.organization.create','console.member.assign')",
+      [orgOne],
+    );
+    assert.ok(auditRows.rows[0].value >= 4);
+    assert.equal((await request('/api/auth/logout', { method: 'POST', cookie: admin.cookie })).status, 200);
+    assert.equal((await request('/api/console/self', { cookie: admin.cookie })).status, 401);
+  } finally {
+    await pool.end();
+  }
+});

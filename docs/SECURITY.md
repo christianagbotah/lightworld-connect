@@ -49,3 +49,11 @@ This repository is an **unconnected demo**. It is not permitted to accept real c
 - The write endpoint validates the browser Origin, derives account identity only from the session, enforces idempotency and a per-account hourly write limit, and audits new quotes.
 - GitHub Actions checks quote replay, mismatch rejection, forged customer/price inputs, cross-account isolation and zero commercial order/entitlement side effects.
 - The public, stateless demo order simulator also enforces browser Origin checks and a strict 8 KB JSON input limit, and rejects malformed hotspot inputs.
+
+### Organization roles and guarded operations (development increment 0005)
+- A customer cannot self-assign platform/partner access during registration. `platform_staff` requires explicit offline bootstrap for an already-email-verified customer; this command fails without an exact environment gate and records the grant in the audit log.
+- Each restricted console API re-evaluates the server-side session, verified email and active roles. Privileged mutations require a sign-in within the past 30 minutes plus same-origin enforcement and bounded JSON. Operations use explicit PostgreSQL transactions and audit records.
+- Platform administrators can register **pending** organizations and assign existing, verified users as partner administrators or viewers. Partner administrators can grant **view-only** access to their own organizations but cannot appoint administrators, demote other admins or manage another organization's memberships.
+- All non-platform organization listing is filtered in SQL to the authenticated customer's active membership. Viewer access does not expose member directories or grant writes. Suspended organizations do not authorize partners.
+- The existing `/admin` is a separately labeled **public mock-only screen**, with no live operations or sensitive customer records.
+- Production gates: implement row-level security enforced by a non-owner/non-bypass DB role, MFA/step-up authentication, operator revocation and approval workflows, robust abuse throttling, audits/monitoring and separate hosting before exposure to real data.
