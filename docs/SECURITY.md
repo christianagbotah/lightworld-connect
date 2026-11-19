@@ -196,3 +196,5 @@ database privilege audit.
 - `lwc_authenticated_test_reversal_time` returns only the timestamp of an owned test checkout, resolving the customer through an active, unrevoked server-issued session hash. It is SECURITY DEFINER with a fixed search path and no PUBLIC EXECUTE grant.
 - Restricted reader roles receive only EXECUTE on this narrow function, **not SELECT on internal test journals or reversal details**. Ownership is independently enforced inside PostgreSQL, not by an untrusted client-supplied customer ID.
 - Account HTTP and separate-login CI tests verify no cross-customer visibility or anonymous timestamp leakage. Real provider refunds remain disabled.
+
+- Synthetic compensating reversals require a strictly positive, safe-integer pesewa amount matching the immutable source journal; zero-value reversal events are rejected before database mutation.

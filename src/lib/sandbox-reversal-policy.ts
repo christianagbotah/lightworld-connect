@@ -14,7 +14,7 @@ export function validateSandboxReversal(payload: Record<string,unknown>): Signed
     throw new InputError('Valid synthetic reversal event and journal identifiers are required.');
   }
   if (typeof payload.amountPesewas !== 'number'
-    || !Number.isSafeInteger(payload.amountPesewas) || payload.amountPesewas < 0) {
+    || !Number.isSafeInteger(payload.amountPesewas) || payload.amountPesewas <= 0) {
     throw new InputError('Invalid synthetic reversal amount.');
   }
   if (payload.currency !== 'GHS') throw new InputError('Invalid synthetic reversal currency.');

@@ -12,6 +12,7 @@ test('synthetic reversal validates source, exact money and auditable reason',()=
   assert.deepEqual(validateSandboxReversal(expected),expected);
   for(const change of [
     {eventId:'invalid'},{originalJournalId:'not-a-journal'},{amountPesewas:-1},
+    {amountPesewas:0},{amountPesewas:-0},
     {amountPesewas:2.5},{amountPesewas:Number.MAX_SAFE_INTEGER+1},
     {amountPesewas:'2500'},{currency:'USD'},{currency:'GHC'},
     {reason:'too short'},{reason:' reason with an outer space '},
