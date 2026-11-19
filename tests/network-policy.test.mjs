@@ -22,6 +22,10 @@ test('pilot site registration validates exact location and starts pending', () =
   assert.throws(()=>validatePilotSite({...input,countryCode:'ghana'}),/country/);
   assert.throws(()=>validatePilotSite({...input,name:'\u0000bad'}),/printable/);
   assert.throws(()=>validatePilotSite({...input,latitude:'5.56'}),/latitude/);
+  for (const invisible of ['\u202e', '\u200b', '\u2066', '\u0085', '\ufeff']) {
+    assert.throws(()=>validatePilotSite({...input,name:'Central'+invisible+'Router'}),/printable/);
+    assert.throws(()=>validatePilotSite({...input,addressText:'Central'+invisible+' Avenue, Accra'}),/printable/);
+  }
 });
 
 test('gateway proposals do not accept network activation or credentials', () => {
@@ -34,4 +38,6 @@ test('gateway proposals do not accept network activation or credentials', () => 
   assert.throws(()=>validateProposedGateway({nasId:'admin;DROP TABLE'}),/NAS ID/);
   assert.throws(()=>validateProposedGateway({nasId:'LWC12',gatewayType:'cisco'}),/MikroTik/);
   assert.equal(validateProposedGateway({nasId:'gw-region-0001'}).publicLabel,null);
+  assert.throws(()=>validateProposedGateway({nasId:'gw-region-0001',publicLabel:'Router\u202e001'}),/printable/);
+  assert.throws(()=>validateProposedGateway({nasId:'gw-region-0001',publicLabel:'Router\u200b001'}),/printable/);
 });
