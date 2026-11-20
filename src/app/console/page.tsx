@@ -45,11 +45,17 @@ type GatewayHardwareInventory = {
   reportedOnly:true;identityVerified:false;gatewayPaired:false;
   credentialsIssued:false;networkActivated:false;
 };
+type LabSoftwareKeyProof = {
+  verifiedAt:string;keySha256:string;current:boolean;
+  labOnly:true;softwareKeyPossessionOnly:true;
+  deviceVerified:false;gatewayPaired:false;networkActivated:false;
+};
 type PilotGateway = {
   id: string; siteId: string; nasId: string; gatewayType: string; publicLabel: string | null;
   status: string; createdAt: string; fieldChecks: GatewayFieldCheck[];
   checklistReview:GatewayChecklistReview|null;
   hardware:GatewayHardwareInventory|null;
+  labKeyProof:LabSoftwareKeyProof|null;
 };
 type PilotReviewState = 'pending' | 'approved' | 'suspended';
 type SiteReviewEvent = {
@@ -67,6 +73,8 @@ type JsonResult = {
   error?: string; principal?: Principal; organizations?: Organization[];
   organization?: Organization; members?: Member[]; member?: Member;
   sites?: PilotSite[]; site?: PilotSite; gateway?: PilotGateway;
+  challengeId?:string;challengeText?:string;expiresAt?:string;
+  keySha256?:string;accepted?:boolean;reason?:string;
 };
 
 async function getJson(url: string, options?: RequestInit): Promise<JsonResult> {
@@ -106,6 +114,14 @@ export default function OperationsConsole() {
     model:'',serialNumber:'',baseMac:'',source:'device_label' as 'device_label'|'routerboard_screen',note:'',
   });
   const [savingHardware,setSavingHardware] = useState(false);
+  const [labTarget,setLabTarget] = useState<{site:PilotSite;gateway:PilotGateway}|null>(null);
+  const [labAction,setLabAction] = useState<'issue'|'respond'>('respond');
+  const [labPublicKey,setLabPublicKey] = useState('');
+  const [labChallengeId,setLabChallengeId] = useState('');
+  const [labChallengeText,setLabChallengeText] = useState('');
+  const [labSignature,setLabSignature] = useState('');
+  const [labExpiresAt,setLabExpiresAt] = useState('');
+  const [savingLab,setSavingLab] = useState(false);
   const [reviewSite, setReviewSite] = useState<PilotSite | null>(null);
   const [reviewDecision, setReviewDecision] = useState<PilotReviewState>('approved');
   const [reviewNote, setReviewNote] = useState('');
@@ -402,6 +418,48 @@ export default function OperationsConsole() {
     } finally{setSavingHardware(false);}
   }
 
+  function openLabKeyProof(site:PilotSite,gateway:PilotGateway){
+    setLabTarget({site,gateway});
+    setLabAction(principal?.platformAdmin?'issue':'respond');
+    setLabPublicKey('');setLabChallengeId('');setLabChallengeText('');
+    setLabSignature('');setLabExpiresAt('');
+    setError('');
+  }
+  async function submitLabKeyProof(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();
+    if(!selected||!labTarget||!canManagePilotSites)return;
+    setSavingLab(true);setError('');setNotice('');
+    try{
+      const endpoint='/api/console/organizations/'+encodeURIComponent(selected.id)
+        +'/sites/'+encodeURIComponent(labTarget.site.id)
+        +'/gateways/'+encodeURIComponent(labTarget.gateway.id)
+        +(labAction==='issue'?'/lab-key-challenge':'/lab-key-proof');
+      const payload=labAction==='issue'
+        ?{publicKeySpkiBase64:labPublicKey,
+          expectedHardwareVersion:labTarget.gateway.hardware?.version??0,
+          expectedChecklistVersion:labTarget.gateway.checklistReview?.version??0}
+        :{challengeId:labChallengeId,challengeText:labChallengeText,
+          signatureBase64:labSignature};
+      const response=await getJson(endpoint,{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify(payload),
+      });
+      if(labAction==='issue'){
+        setLabChallengeId(response.challengeId??'');
+        setLabChallengeText(response.challengeText??'');
+        setLabExpiresAt(response.expiresAt??'');
+        setNotice('Short-lived software-key LAB challenge created. Have a different authorized administrator sign with a separate offline key; the router remains unpaired.');
+      }else{
+        if(!response.accepted)throw new Error('The lab signature was rejected.');
+        await refreshPilotSites(selected.id);
+        setLabTarget(null);
+        setNotice('Ed25519 lab software-key signature verified. Device ownership is NOT verified; no network access was activated.');
+      }
+    }catch(cause){
+      setError(cause instanceof Error?cause.message:'Unable to process lab key proof.');
+    }finally{setSavingLab(false);}
+  }
+
   async function revokeMember(member: Member) {
     if (!selected) return;
     setMemberPendingRevocation(null);
@@ -594,6 +652,11 @@ export default function OperationsConsole() {
                                     <Wifi size={15}/>
                                     <div><strong>{gateway.publicLabel || gateway.nasId}</strong>
                                       <small>NAS ID: {gateway.nasId}</small>
+                                      <small>{gateway.labKeyProof
+                                        ? 'Lab software-key possession: '+
+                                          (gateway.labKeyProof.current?'current':'stale after gateway changes')+
+                                          ' · physical device NOT verified or paired'
+                                        : 'Lab software-key possession: not tested · router unpaired'}</small>
                                       <small>{gateway.hardware
                                         ? 'Claimed MikroTik '+gateway.hardware.model+' · serial '+
                                           gateway.hardware.serialNumber+' · MAC '+gateway.hardware.baseMac+
@@ -627,6 +690,14 @@ export default function OperationsConsole() {
                                         disabled={!principal.recentlyAuthenticated||savingHardware}
                                         onClick={()=>openHardwareInventory(site,gateway)}>
                                         {gateway.hardware?'Correct hardware labels':'Record hardware labels'}
+                                      </button>}
+                                    {canManagePilotSites&&site.approvalStatus==='approved'&&
+                                      gateway.hardware&&gateway.checklistReview?.current&&
+                                      gateway.checklistReview.decision==='accepted'&&
+                                      <button type="button" className="console-small-button"
+                                        disabled={!principal.recentlyAuthenticated||savingLab}
+                                        onClick={()=>openLabKeyProof(site,gateway)}>
+                                        Lab software-key challenge
                                       </button>}
                                     {principal.platformAdmin && site.approvalStatus==='approved' &&
                                       <button type="button" className="console-small-button"
@@ -779,6 +850,73 @@ export default function OperationsConsole() {
                     <button className="console-action" type="submit"
                       disabled={savingField||!principal.recentlyAuthenticated}>
                       {savingField?'Recording…':'Record observation'}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
+            {labTarget&&(
+              <div className="console-dialog-backdrop" role="presentation"
+                onMouseDown={event=>{
+                  if(event.target===event.currentTarget&&!savingLab)setLabTarget(null);
+                }}>
+                <form className="console-dialog console-site-review-dialog" role="dialog"
+                  aria-modal="true" aria-labelledby="gateway-lab-key-title"
+                  onSubmit={submitLabKeyProof}>
+                  <h2 id="gateway-lab-key-title">Laboratory software-key challenge</h2>
+                  <p><strong>{labTarget.gateway.publicLabel||labTarget.gateway.nasId}</strong>
+                    {' · '}This proves control of a separate Ed25519 software key,
+                    NOT of MikroTik hardware. The issuer and signer must be different
+                    authorized administrators. Never paste or upload a private key.
+                    No router, RADIUS client or customer service will be activated.</p>
+                  <label>Laboratory action
+                    <select value={labAction}
+                      onChange={event=>setLabAction(event.target.value as typeof labAction)}>
+                      {principal?.platformAdmin&&<option value="issue">Issue short-lived challenge (platform only)</option>}
+                      <option value="respond">Submit offline signature</option>
+                    </select>
+                  </label>
+                  {labAction==='issue'?<>
+                    <label>Ed25519 PUBLIC key — base64 DER/SPKI
+                      <textarea required rows={3} value={labPublicKey}
+                        onChange={event=>setLabPublicKey(event.target.value)}
+                        placeholder="Paste only the public SPKI key generated in a separate lab"/>
+                    </label>
+                    {labChallengeText&&<>
+                      <label>Challenge ID (copy for second administrator)
+                        <input readOnly value={labChallengeId}/>
+                      </label>
+                      <label>Exact challenge string (sign OFFLINE)
+                        <textarea readOnly rows={5} value={labChallengeText}/>
+                      </label>
+                      <small>Expires {labExpiresAt?new Date(labExpiresAt).toLocaleString('en-GH'):'soon'}.
+                        Only one valid signing attempt should be submitted; challenge expires
+                        after five minutes. A verified signature still does not identify
+                        the physical router.</small>
+                    </>}
+                  </>:<>
+                    <label>Challenge ID
+                      <input required value={labChallengeId}
+                        onChange={event=>setLabChallengeId(event.target.value)}
+                        placeholder="UUID from the issuing administrator"/>
+                    </label>
+                    <label>Exact signed challenge string
+                      <textarea required rows={4} value={labChallengeText}
+                        onChange={event=>setLabChallengeText(event.target.value)}
+                        placeholder="Paste the complete challenge exactly"/>
+                    </label>
+                    <label>Ed25519 signature — base64 (not the private key)
+                      <textarea required rows={3} value={labSignature}
+                        onChange={event=>setLabSignature(event.target.value)}
+                        placeholder="Signature created offline using the corresponding private key"/>
+                    </label>
+                  </>}
+                  <div className="console-dialog-actions">
+                    <button type="button" className="console-small-button"
+                      disabled={savingLab} onClick={()=>setLabTarget(null)}>Close</button>
+                    <button type="submit" className="console-action"
+                      disabled={savingLab||!principal.recentlyAuthenticated}>
+                      {savingLab?'Processing…':labAction==='issue'?'Issue lab challenge':'Verify lab signature'}
                     </button>
                   </div>
                 </form>

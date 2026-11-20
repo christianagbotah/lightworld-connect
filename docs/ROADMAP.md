@@ -110,3 +110,6 @@
 
 - [x] Development: versioned MikroTik hardware identity **claims** (model, factory serial, unicast MAC), global cross-gateway duplicate prevention, immutable correction audits, tenant-bound console view and secured administrative updates
 - [ ] Verified hardware identity: independent device proof-of-possession, manufacturer/serial provenance validation, registered transport identity, secure paired FreeRADIUS client credentials, revocation and live onboarding diagnostics before authorizing network services
+
+- [x] LAB development: domain-separated Ed25519 public-key possession challenges with 256-bit random nonce, five-minute one-use expiry, bounded attempts, separate issuer/signer, version-bound stale detection, immutable proof events and tenant-scoped read-only status
+- [ ] Real device attestation: verifiable hardware-controlled identity or enrolled manufacturer-backed key, actual MikroTik secure channel / approved agent, trusted provisioning and revocation, FreeRADIUS NAS authentication, live accounting+CoA testing and independent field verification

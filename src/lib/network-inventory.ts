@@ -12,12 +12,18 @@ import { renderGatewayChecklistReview, type GatewayChecklistReview } from './gat
 import { renderHardwareInventory, type GatewayHardwareInventory } from './gateway-hardware-inventory';
 
 
+export type LabSoftwareKeyProof = {
+  verifiedAt:string;keySha256:string;current:boolean;
+  labOnly:true;softwareKeyPossessionOnly:true;
+  deviceVerified:false;gatewayPaired:false;networkActivated:false;
+};
 export type PilotGateway = {
   id: string; siteId: string; nasId: string; gatewayType: 'mikrotik';
   publicLabel: string | null; status: 'proposed'; createdAt: string;
   fieldChecks: GatewayFieldCheck[];
   checklistReview: GatewayChecklistReview | null;
   hardware: GatewayHardwareInventory | null;
+  labKeyProof: LabSoftwareKeyProof | null;
 };
 export type PilotSiteReview = {
   id: string; priorStatus: 'pending' | 'approved' | 'suspended';
@@ -46,11 +52,17 @@ type GatewayRow = {
 const SITE_FIELDS = 'id,partner_organization_id,name,address_text,region,country_code,geolat,geolong,approval_status,created_at,reviewed_at,review_note,review_version';
 const GATEWAY_FIELDS = 'id,site_id,radius_nas_id,gateway_type,public_label,status,created_at';
 
-function gateway(row: GatewayRow, fieldChecks: GatewayFieldCheck[] = [], checklistReview: GatewayChecklistReview | null = null, hardware: GatewayHardwareInventory | null = null): PilotGateway {
+function gateway(
+  row:GatewayRow,fieldChecks:GatewayFieldCheck[]=[],
+  checklistReview:GatewayChecklistReview|null=null,
+  hardware:GatewayHardwareInventory|null=null,
+  labKeyProof:LabSoftwareKeyProof|null=null,
+):PilotGateway {
   return {
     id: row.id, siteId: row.site_id, nasId: row.radius_nas_id,
     gatewayType: row.gateway_type, publicLabel: row.public_label,
-    status: row.status, createdAt: row.created_at.toISOString(), fieldChecks, checklistReview, hardware,
+    status: row.status, createdAt: row.created_at.toISOString(),
+    fieldChecks,checklistReview,hardware,labKeyProof,
   };
 }
 function site(row: SiteRow, gateways: PilotGateway[] = [], reviewHistory: PilotSiteReview[] = []): PilotSite {
@@ -126,6 +138,17 @@ export async function listPilotSites(
     }>(`SELECT gateway_id,model,serial_number,base_mac,version,updated_at
         FROM gateway_hardware_inventory WHERE organization_id=$1`,[organizationId]);
     const hardwareByGateway=new Map(hardwareLabels.rows.map(row=>[row.gateway_id,row]));
+    const proofEvents=await db.query<{
+      gateway_id:string;key_sha256:string;verified_at:Date;
+      hardware_version:number;checklist_review_version:number;site_review_version:number;
+    }>(`SELECT gateway_id,key_sha256,verified_at,hardware_version,
+           checklist_review_version,site_review_version FROM (
+        SELECT p.*,row_number() OVER(
+          PARTITION BY gateway_id ORDER BY verified_at DESC,id DESC
+        ) AS rn FROM gateway_lab_key_proof_events p
+        WHERE organization_id=$1
+      ) latest WHERE rn=1`,[organizationId]);
+    const proofByGateway=new Map(proofEvents.rows.map(row=>[row.gateway_id,row]));
     const bySite = new Map<string,PilotGateway[]>();
     for (const row of gateways.rows) {
       const fieldChecks=checksByGateway.get(row.id)??[];
@@ -141,7 +164,21 @@ export async function listPilotSites(
         : null;
       const existing = bySite.get(row.site_id) ?? [];
       const identity=hardwareByGateway.get(row.id);
-      existing.push(gateway(row,fieldChecks,reviewResult,identity?renderHardwareInventory(identity):null));
+      const proof=proofByGateway.get(row.id);
+      const labKeyProof:LabSoftwareKeyProof|null=proof?{
+        verifiedAt:proof.verified_at.toISOString(),keySha256:proof.key_sha256,
+        current:Boolean(identity && review && reviewResult?.current &&
+          review.decision==='accepted' &&
+          proof.hardware_version===identity.version &&
+          proof.checklist_review_version===review.version &&
+          proof.site_review_version===owningSite?.review_version &&
+          owningSite?.approval_status==='approved' &&
+          organizationStatus.rows[0]?.status!=='suspended'),
+        labOnly:true,softwareKeyPossessionOnly:true,
+        deviceVerified:false,gatewayPaired:false,networkActivated:false,
+      }:null;
+      existing.push(gateway(row,fieldChecks,reviewResult,
+        identity?renderHardwareInventory(identity):null,labKeyProof));
       bySite.set(row.site_id,existing);
     }
     const reviews = await db.query<{

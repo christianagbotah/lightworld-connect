@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomUUID, generateKeyPairSync, sign as ed25519Sign } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import pg from 'pg';
 import { totpAt } from '../src/lib/mfa-crypto.ts';
@@ -586,6 +586,108 @@ test('console roles prevent self-escalation, cross-partner access and live activ
     assert.equal(repeatedAcceptance.status,200);
     assert.equal(repeatedAcceptance.body.unchanged,true);
 
+    // LAB-ONLY key proof: cryptographic possession of a software private key,
+    // not proof that the actual MikroTik router owns the private key.
+    const keyPair=generateKeyPairSync('ed25519');
+    const badKeyPair=generateKeyPairSync('ed25519');
+    const publicKeySpkiBase64=keyPair.publicKey.export({
+      format:'der',type:'spki',
+    }).toString('base64');
+    const challengeRoute=(orgId,sid,gid)=>gatewayPath(orgId,sid)
+      +'/'+gid+'/lab-key-challenge';
+    const proofRoute=(orgId,sid,gid)=>gatewayPath(orgId,sid)
+      +'/'+gid+'/lab-key-proof';
+    const keyIssuePayload={publicKeySpkiBase64,
+      expectedHardwareVersion:2,expectedChecklistVersion:2};
+    const issue=(cookie,data=keyIssuePayload,
+      path=challengeRoute(orgOne,siteOne,gatewayId),includeOrigin=true)=>request(path,{
+        method:'POST',cookie,data,includeOrigin,
+      });
+    assert.equal((await issue(undefined)).status,401);
+    assert.equal((await issue(viewer.cookie)).status,403);
+    assert.equal((await issue(manager.cookie)).status,403);
+    assert.equal((await issue(admin.cookie,keyIssuePayload,
+      challengeRoute(orgTwo,siteOne,gatewayId))).status,404);
+    assert.equal((await issue(admin.cookie,keyIssuePayload,
+      challengeRoute(orgOne,randomUUID(),gatewayId))).status,404);
+    assert.equal((await issue(admin.cookie,keyIssuePayload,
+      challengeRoute(orgOne,siteOne,gatewayId),false)).status,403);
+    assert.equal((await issue(admin.cookie,{...keyIssuePayload,
+      publicKeySpkiBase64:'not a public key'})).status,400);
+    assert.equal((await issue(admin.cookie,{...keyIssuePayload,
+      expectedHardwareVersion:1})).status,409);
+    const labIssue=await issue(admin.cookie);
+    assert.equal(labIssue.status,201,JSON.stringify(labIssue.body));
+    assert.equal(labIssue.body.labOnly,true);
+    assert.equal(labIssue.body.deviceVerified,false);
+    assert.equal(labIssue.body.gatewayPaired,false);
+    assert.equal(labIssue.body.networkActivated,false);
+    assert.match(labIssue.body.challengeText,/^LWC-LAB-KEY-POSSESSION-V1\|/);
+    assert.equal((await issue(admin.cookie)).status,409,
+      'Only one unexpired key challenge should exist per proposed gateway.');
+    const payloadSigned={
+      challengeId:labIssue.body.challengeId,
+      challengeText:labIssue.body.challengeText,
+      signatureBase64:ed25519Sign(null,Buffer.from(labIssue.body.challengeText),
+        keyPair.privateKey).toString('base64'),
+    };
+    const prove=(cookie,data=payloadSigned,
+      path=proofRoute(orgOne,siteOne,gatewayId),includeOrigin=true)=>request(path,{
+        method:'POST',cookie,data,includeOrigin,
+      });
+    assert.equal((await prove(undefined)).status,401);
+    assert.equal((await prove(viewer.cookie)).status,403);
+    assert.equal((await prove(outsider.cookie)).status,403);
+    assert.equal((await prove(admin.cookie)).status,403,
+      'The challenge issuer may not attest their own software-key proof.');
+    assert.equal((await prove(manager.cookie,payloadSigned,
+      proofRoute(orgTwo,siteOne,gatewayId))).status,403);
+    assert.equal((await prove(manager.cookie,payloadSigned,
+      proofRoute(orgOne,siteOne,gatewayId),false)).status,403);
+    assert.equal((await prove(manager.cookie,{...payloadSigned,
+      challengeText:payloadSigned.challengeText+'\n'})).status,400);
+    const falseSignature={
+      ...payloadSigned,
+      signatureBase64:ed25519Sign(null,Buffer.from(payloadSigned.challengeText),
+        badKeyPair.privateKey).toString('base64'),
+    };
+    const rejectedProof=await prove(manager.cookie,falseSignature);
+    assert.equal(rejectedProof.status,401,JSON.stringify(rejectedProof.body));
+    assert.equal(rejectedProof.body.accepted,false);
+    const failedAttempts=await pool.query(
+      'SELECT failed_attempts FROM gateway_lab_key_challenges WHERE id=$1',
+      [labIssue.body.challengeId]);
+    assert.equal(failedAttempts.rows[0].failed_attempts,1);
+    const validProof=await prove(manager.cookie);
+    assert.equal(validProof.status,201,JSON.stringify(validProof.body));
+    assert.equal(validProof.body.accepted,true);
+    assert.equal(validProof.body.labOnly,true);
+    assert.equal(validProof.body.softwareKeyPossessionOnly,true);
+    assert.equal(validProof.body.deviceVerified,false);
+    assert.equal(validProof.body.gatewayPaired,false);
+    assert.equal(validProof.body.networkActivated,false);
+    assert.equal((await prove(manager.cookie)).status,409,
+      'A consumed challenge must never accept a second identical signature.');
+    const afterLabProof=await request(sitesPath(orgOne),{cookie:viewer.cookie});
+    const labGateway=afterLabProof.body.sites.find(s=>s.id===siteOne).gateways[0];
+    assert.equal(labGateway.labKeyProof.current,true);
+    assert.equal(labGateway.labKeyProof.labOnly,true);
+    assert.equal(labGateway.labKeyProof.deviceVerified,false);
+    assert.equal(labGateway.status,'proposed');
+    assert.equal((await request(sitesPath(orgTwo),{cookie:admin.cookie})).body.sites.length,0);
+    const proofEvents=await pool.query(
+      'SELECT count(*)::int AS count FROM gateway_lab_key_proof_events WHERE gateway_id=$1',
+      [gatewayId]);
+    assert.equal(proofEvents.rows[0].count,1);
+    await assert.rejects(pool.query(
+      'DELETE FROM gateway_lab_key_proof_events WHERE gateway_id=$1',
+      [gatewayId]),e=>e.code==='55000');
+    const challengeSecrets=await pool.query(
+      'SELECT key_sha256,challenge_sha256,public_key_spki_base64 FROM gateway_lab_key_challenges WHERE id=$1',
+      [labIssue.body.challengeId]);
+    assert.match(challengeSecrets.rows[0].challenge_sha256,/^[a-f0-9]{64}$/);
+    assert.equal(challengeSecrets.rows[0].public_key_spki_base64,publicKeySpkiBase64);
+
     const afterChecklist=await request(sitesPath(orgOne),{cookie:viewer.cookie});
     assert.equal(afterChecklist.status,200,JSON.stringify(afterChecklist.body));
     const partnerGateway=afterChecklist.body.sites.find(s=>s.id===siteOne).gateways[0];
@@ -614,6 +716,9 @@ test('console roles prevent self-escalation, cross-partner access and live activ
     const staleList=await request(sitesPath(orgOne),{cookie:viewer.cookie});
     assert.equal(staleList.body.sites.find(s=>s.id===siteOne).gateways[0]
       .checklistReview.current,false);
+    assert.equal(staleList.body.sites.find(s=>s.id===siteOne).gateways[0]
+      .labKeyProof.current,false,
+      'A new observation invalidates previously valid lab key proof status.');
     const newAcceptance=await checklist(admin.cookie,{...reviewInput,expectedVersion:2,
       note:'Updated field evidence reviewed again after the new traffic laboratory observation.'});
     assert.equal(newAcceptance.status,201);

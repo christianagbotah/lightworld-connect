@@ -37,6 +37,7 @@ const migrations = [
   ['0020_gateway_field_checks', 'db/migrations/0020_gateway_field_checks.sql'],
   ['0021_gateway_checklist_reviews', 'db/migrations/0021_gateway_checklist_reviews.sql'],
   ['0022_gateway_hardware_inventory', 'db/migrations/0022_gateway_hardware_inventory.sql'],
+  ['0023_gateway_lab_key_challenges', 'db/migrations/0023_gateway_lab_key_challenges.sql'],
 ];
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 1, connectionTimeoutMillis: 5000 });
 const client = await pool.connect();
