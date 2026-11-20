@@ -35,9 +35,15 @@ const gatewayCheckLabels: Record<GatewayCheckKey,string> = {
   radius_lab:'RADIUS laboratory connectivity',
   traffic_lab:'Traffic-counter laboratory test',
 };
+type GatewayChecklistReview = {
+  id:string;decision:'accepted'|'rejected';note:string;version:number;
+  reviewedAt:string;current:boolean;documentationOnly:true;
+  hardwareVerified:false;gatewayPaired:false;networkActivated:false;
+};
 type PilotGateway = {
   id: string; siteId: string; nasId: string; gatewayType: string; publicLabel: string | null;
   status: string; createdAt: string; fieldChecks: GatewayFieldCheck[];
+  checklistReview:GatewayChecklistReview|null;
 };
 type PilotReviewState = 'pending' | 'approved' | 'suspended';
 type SiteReviewEvent = {
@@ -85,6 +91,10 @@ export default function OperationsConsole() {
   const [fieldStatus, setFieldStatus] = useState<'not_tested'|'reported_pass'|'reported_fail'>('not_tested');
   const [fieldNote, setFieldNote] = useState('');
   const [savingField, setSavingField] = useState(false);
+  const [checklistTarget,setChecklistTarget] = useState<{site:PilotSite;gateway:PilotGateway}|null>(null);
+  const [checklistDecision,setChecklistDecision] = useState<'accepted'|'rejected'>('rejected');
+  const [checklistNote,setChecklistNote] = useState('');
+  const [savingChecklist,setSavingChecklist] = useState(false);
   const [reviewSite, setReviewSite] = useState<PilotSite | null>(null);
   const [reviewDecision, setReviewDecision] = useState<PilotReviewState>('approved');
   const [reviewNote, setReviewNote] = useState('');
@@ -316,6 +326,39 @@ export default function OperationsConsole() {
     }finally{setSavingField(false);}
   }
 
+  function openChecklistReview(site:PilotSite,gateway:PilotGateway){
+    setChecklistTarget({site,gateway});
+    setChecklistDecision('rejected');
+    setChecklistNote('');
+    setError('');
+  }
+  async function submitChecklistReview(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();
+    if(!selected||!checklistTarget||!principal?.platformAdmin)return;
+    setSavingChecklist(true);
+    setError('');
+    setNotice('');
+    try{
+      await getJson(
+        '/api/console/organizations/'+encodeURIComponent(selected.id)
+        +'/sites/'+encodeURIComponent(checklistTarget.site.id)
+        +'/gateways/'+encodeURIComponent(checklistTarget.gateway.id)
+        +'/checklist-review',{
+          method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({
+            decision:checklistDecision,note:checklistNote,
+            expectedVersion:checklistTarget.gateway.checklistReview?.version??0,
+          }),
+        },
+      );
+      await refreshPilotSites(selected.id);
+      setChecklistTarget(null);
+      setNotice('Gateway field-check documentation review recorded. The router is still unpaired and no customer network service was activated.');
+    }catch(cause){
+      setError(cause instanceof Error?cause.message:'Unable to review gateway documentation.');
+    }finally{setSavingChecklist(false);}
+  }
+
   async function revokeMember(member: Member) {
     if (!selected) return;
     setMemberPendingRevocation(null);
@@ -509,6 +552,14 @@ export default function OperationsConsole() {
                                     <div><strong>{gateway.publicLabel || gateway.nasId}</strong>
                                       <small>NAS ID: {gateway.nasId}</small>
                                       <small>Self-reported field checks: {gateway.fieldChecks.length}/5 · no independent hardware verification</small>
+                                      <small>{gateway.checklistReview
+                                        ? 'Platform documentation review: '+gateway.checklistReview.decision+
+                                          (gateway.checklistReview.current?' (current)':' (stale — review again)')+
+                                          ' · router not paired'
+                                        : 'Platform documentation review: not yet performed'}</small>
+                                      {gateway.checklistReview && <small>
+                                        {gateway.checklistReview.note} · {new Date(gateway.checklistReview.reviewedAt).toLocaleString('en-GH')}
+                                      </small>}
                                       {gateway.fieldChecks.length>0 && <details className="console-gateway-findings">
                                         <summary>View observations</summary>
                                         {gateway.fieldChecks.map(check=>(
@@ -523,6 +574,12 @@ export default function OperationsConsole() {
                                     {canManagePilotSites && site.approvalStatus!=='suspended' && <button type="button"
                                       className="console-small-button" disabled={!principal.recentlyAuthenticated || savingField}
                                       onClick={()=>openGatewayFieldCheck(site,gateway)}>Record field test</button>}
+                                    {principal.platformAdmin && site.approvalStatus==='approved' &&
+                                      <button type="button" className="console-small-button"
+                                        disabled={!principal.recentlyAuthenticated || savingChecklist}
+                                        onClick={()=>openChecklistReview(site,gateway)}>
+                                        Review gateway checklist
+                                      </button>}
                                   </div>
                                 ))}
                               </div>
@@ -668,6 +725,45 @@ export default function OperationsConsole() {
                     <button className="console-action" type="submit"
                       disabled={savingField||!principal.recentlyAuthenticated}>
                       {savingField?'Recording…':'Record observation'}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
+            {checklistTarget && (
+              <div className="console-dialog-backdrop" role="presentation"
+                onMouseDown={event=>{
+                  if(event.target===event.currentTarget&&!savingChecklist)setChecklistTarget(null);
+                }}>
+                <form className="console-dialog console-site-review-dialog" role="dialog"
+                  aria-modal="true" aria-labelledby="gateway-checklist-review-title"
+                  onSubmit={submitChecklistReview}>
+                  <h2 id="gateway-checklist-review-title">Platform review of gateway documentation</h2>
+                  <p><strong>{checklistTarget.gateway.publicLabel||checklistTarget.gateway.nasId}</strong>
+                    {' · '}{checklistTarget.site.name}. This only evaluates five self-reported
+                    installation checks. It does not verify hardware, pair a gateway,
+                    create RADIUS credentials or activate customer access.
+                    To accept, every latest finding must be a reported pass and a different
+                    person must have submitted each field report.</p>
+                  <label>Documentation decision
+                    <select value={checklistDecision}
+                      onChange={event=>setChecklistDecision(event.target.value as typeof checklistDecision)}>
+                      <option value="rejected">Reject documentation</option>
+                      <option value="accepted">Accept documentation (not hardware)</option>
+                    </select>
+                  </label>
+                  <label>Platform review reason (20–500 characters, no secrets)
+                    <textarea required rows={3} minLength={20} maxLength={500}
+                      value={checklistNote}
+                      onChange={event=>setChecklistNote(event.target.value)}
+                      placeholder="Explain which reported checks and documents were reviewed"/>
+                  </label>
+                  <div className="console-dialog-actions">
+                    <button type="button" className="console-small-button"
+                      disabled={savingChecklist} onClick={()=>setChecklistTarget(null)}>Cancel</button>
+                    <button type="submit" className="console-action"
+                      disabled={savingChecklist||!principal.recentlyAuthenticated}>
+                      {savingChecklist?'Saving review…':'Record documentation review'}
                     </button>
                   </div>
                 </form>

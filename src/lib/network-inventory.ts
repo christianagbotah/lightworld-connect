@@ -7,11 +7,15 @@ import { withTenantReader } from './tenant-reader';
 import { InputError } from './auth-policy';
 import { validatePilotSite, validateProposedGateway, validatePilotSiteReview } from './network-policy';
 import { renderGatewayFieldCheck, type GatewayFieldCheck, type GatewayFieldCheckRow } from './gateway-field-reports';
+import { checklistEvidenceHash } from './gateway-checklist-policy';
+import { renderGatewayChecklistReview, type GatewayChecklistReview } from './gateway-checklist-reviews';
+
 
 export type PilotGateway = {
   id: string; siteId: string; nasId: string; gatewayType: 'mikrotik';
   publicLabel: string | null; status: 'proposed'; createdAt: string;
   fieldChecks: GatewayFieldCheck[];
+  checklistReview: GatewayChecklistReview | null;
 };
 export type PilotSiteReview = {
   id: string; priorStatus: 'pending' | 'approved' | 'suspended';
@@ -40,11 +44,11 @@ type GatewayRow = {
 const SITE_FIELDS = 'id,partner_organization_id,name,address_text,region,country_code,geolat,geolong,approval_status,created_at,reviewed_at,review_note,review_version';
 const GATEWAY_FIELDS = 'id,site_id,radius_nas_id,gateway_type,public_label,status,created_at';
 
-function gateway(row: GatewayRow, fieldChecks: GatewayFieldCheck[] = []): PilotGateway {
+function gateway(row: GatewayRow, fieldChecks: GatewayFieldCheck[] = [], checklistReview: GatewayChecklistReview | null = null): PilotGateway {
   return {
     id: row.id, siteId: row.site_id, nasId: row.radius_nas_id,
     gatewayType: row.gateway_type, publicLabel: row.public_label,
-    status: row.status, createdAt: row.created_at.toISOString(), fieldChecks,
+    status: row.status, createdAt: row.created_at.toISOString(), fieldChecks, checklistReview,
   };
 }
 function site(row: SiteRow, gateways: PilotGateway[] = [], reviewHistory: PilotSiteReview[] = []): PilotSite {
@@ -101,10 +105,34 @@ export async function listPilotSites(
       existing.push(renderGatewayFieldCheck(row));
       checksByGateway.set(row.gateway_id,existing);
     }
+    const latestChecklistReviews = await db.query<{
+      id:string;gateway_id:string;decision:'accepted'|'rejected';note:string;
+      version:number;evidence_hash:string;site_review_version:number;created_at:Date;
+    }>(`SELECT id,gateway_id,decision,note,version,evidence_hash,site_review_version,created_at
+        FROM (
+          SELECT r.*,row_number() OVER(PARTITION BY gateway_id ORDER BY version DESC) AS rn
+          FROM gateway_checklist_review_events r WHERE organization_id=$1
+        ) latest WHERE rn=1`,[organizationId]);
+    const checklistByGateway = new Map(latestChecklistReviews.rows.map(row=>[row.gateway_id,row]));
+    const siteLookup = new Map(sites.rows.map(row=>[row.id,row]));
+    const organizationStatus = await db.query<{status:string}>(
+      'SELECT status FROM organizations WHERE id=$1',[organizationId],
+    );
     const bySite = new Map<string,PilotGateway[]>();
     for (const row of gateways.rows) {
+      const fieldChecks=checksByGateway.get(row.id)??[];
+      const review=checklistByGateway.get(row.id);
+      const owningSite=siteLookup.get(row.site_id);
+      const evidenceHash=checklistEvidenceHash(fieldChecks.map(check=>({
+        checkKey:check.checkKey,reportedStatus:check.reportedStatus,
+        version:check.version,actorId:'',
+      })));
+      const reviewResult=review && owningSite
+        ? renderGatewayChecklistReview(review,evidenceHash,owningSite.review_version,
+            owningSite.approval_status==='approved',organizationStatus.rows[0]?.status!=='suspended')
+        : null;
       const existing = bySite.get(row.site_id) ?? [];
-      existing.push(gateway(row,checksByGateway.get(row.id) ?? []));
+      existing.push(gateway(row,fieldChecks,reviewResult));
       bySite.set(row.site_id,existing);
     }
     const reviews = await db.query<{

@@ -104,3 +104,6 @@
 
 - [x] Development: self-reported, audited gateway installation and laboratory checklist with tenant-safe partner reads, administrator-only versioned writes, console UI and no network activation
 - [ ] Real pilot: independently verify installation evidence, network segregation, router firmware, authenticated NAS/RADIUS link, reliable usage counters and disconnect recovery with actual equipment
+
+- [x] Development: platform-only documented gateway checklist review over five self-reported field checks, two-person reporter/reviewer separation, immutable versioned acceptance/rejection events and automatic stale-evidence invalidation, with tenant-scoped read-only UI
+- [ ] Genuine gateway onboarding: device hardware identity/ownership proof, registered serial/certificate, expiration/revocation and mutual TLS or secure pilot tunnel, authenticated FreeRADIUS configuration, actual accounting and Disconnect/CoA, incident fail-safe, independent on-site QA

@@ -35,6 +35,7 @@ const migrations = [
   ['0018_sandbox_test_reversal', 'db/migrations/0018_sandbox_test_reversal.sql'],
   ['0019_authenticated_test_reversal_visibility', 'db/migrations/0019_authenticated_test_reversal_visibility.sql'],
   ['0020_gateway_field_checks', 'db/migrations/0020_gateway_field_checks.sql'],
+  ['0021_gateway_checklist_reviews', 'db/migrations/0021_gateway_checklist_reviews.sql'],
 ];
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 1, connectionTimeoutMillis: 5000 });
 const client = await pool.connect();

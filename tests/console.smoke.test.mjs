@@ -451,9 +451,99 @@ test('console roles prevent self-escalation, cross-partner access and live activ
     assert.equal(approvedSite.reviewHistory[0].newStatus,'approved');
     assert.equal(approvedSite.gateways[0].status,'proposed');
 
+    // Only the platform can review a versioned snapshot of the five
+    // self-reported checks. This NEVER pairs or authorizes the gateway.
+    const checklistPath=(orgId,sid,gid)=>fieldPath(orgId,sid,gid).replace('/field-checks','/checklist-review');
+    const gateReviewPath=checklistPath(orgOne,siteOne,gatewayId);
+    const checklistNote='Platform reviewer assessed reported pilot installation records; no physical device was authenticated.';
+    const checklist=(cookie,data,path=gateReviewPath,includeOrigin=true)=>request(path,{
+      method:'POST',cookie,includeOrigin,data,
+    });
+    const reviewInput={decision:'accepted',expectedVersion:0,note:checklistNote};
+    assert.equal((await checklist(undefined,reviewInput)).status,401);
+    assert.equal((await checklist(viewer.cookie,reviewInput)).status,403);
+    assert.equal((await checklist(manager.cookie,reviewInput)).status,403);
+    assert.equal((await checklist(admin.cookie,reviewInput,checklistPath(orgTwo,siteOne,gatewayId))).status,404);
+    assert.equal((await checklist(admin.cookie,reviewInput,gateReviewPath,false)).status,403);
+    assert.equal((await checklist(admin.cookie,{...reviewInput,decision:'certified'})).status,400);
+    assert.equal((await checklist(admin.cookie,{...reviewInput,note:'short'})).status,400);
+    assert.equal((await checklist(admin.cookie,reviewInput)).status,409,
+      'Incomplete or failed checklist reports must not be accepted.');
+
+    const rejectedChecklist=await checklist(admin.cookie,{...reviewInput,
+      decision:'rejected',note:'Missing or unsuccessful self-reported evidence prevents document approval.'});
+    assert.equal(rejectedChecklist.status,201,JSON.stringify(rejectedChecklist.body));
+    assert.equal(rejectedChecklist.body.review.version,1);
+    assert.equal(rejectedChecklist.body.documentationOnly,true);
+    assert.equal(rejectedChecklist.body.hardwareVerified,false);
+    assert.equal(rejectedChecklist.body.gatewayPaired,false);
+    assert.equal(rejectedChecklist.body.networkActivated,false);
+    assert.equal(rejectedChecklist.body.credentialsIssued,false);
+    assert.equal((await checklist(admin.cookie,{...reviewInput,
+      decision:'rejected',note:'Missing or unsuccessful self-reported evidence prevents document approval.',
+      expectedVersion:1})).body.unchanged,true);
+    assert.equal((await checklist(admin.cookie,{...reviewInput,expectedVersion:0})).status,409);
+
+    for (const checkKey of ['physical_installation','power_backup','guest_isolation',
+      'radius_lab','traffic_lab']) {
+      const expectedVersion=checkKey==='guest_isolation'?2:0;
+      const result=await report(manager.cookie,{checkKey,reportedStatus:'reported_pass',
+        expectedVersion,note:'Technician reported the '+checkKey.replaceAll('_',' ')+' check as passed in the laboratory.'});
+      assert.equal(result.status,201,JSON.stringify(result.body));
+    }
+    const acceptance=await checklist(admin.cookie,{...reviewInput,expectedVersion:1});
+    assert.equal(acceptance.status,201,JSON.stringify(acceptance.body));
+    assert.equal(acceptance.body.review.decision,'accepted');
+    assert.equal(acceptance.body.review.version,2);
+    assert.equal(acceptance.body.review.current,true);
+    assert.equal(acceptance.body.review.hardwareVerified,false);
+    assert.equal(acceptance.body.gatewayPaired,false);
+    const repeatedAcceptance=await checklist(admin.cookie,{...reviewInput,expectedVersion:2});
+    assert.equal(repeatedAcceptance.status,200);
+    assert.equal(repeatedAcceptance.body.unchanged,true);
+
+    const afterChecklist=await request(sitesPath(orgOne),{cookie:viewer.cookie});
+    assert.equal(afterChecklist.status,200,JSON.stringify(afterChecklist.body));
+    const partnerGateway=afterChecklist.body.sites.find(s=>s.id===siteOne).gateways[0];
+    assert.equal(partnerGateway.checklistReview.decision,'accepted');
+    assert.equal(partnerGateway.checklistReview.current,true);
+    assert.equal(partnerGateway.checklistReview.hardwareVerified,false);
+    assert.equal(partnerGateway.status,'proposed');
+    const wrongPartner=await request(sitesPath(orgTwo),{cookie:admin.cookie});
+    assert.equal(wrongPartner.body.sites.length,0);
+    const reviewCount=await pool.query(
+      'SELECT count(*)::int AS n FROM gateway_checklist_review_events WHERE gateway_id=$1',[gatewayId]);
+    assert.equal(reviewCount.rows[0].n,2);
+    await assert.rejects(pool.query(
+      "UPDATE gateway_checklist_review_events SET decision='accepted' WHERE gateway_id=$1",
+      [gatewayId]),e=>e.code==='55000');
+    await assert.rejects(pool.query(
+      'DELETE FROM gateway_checklist_review_events WHERE gateway_id=$1',[gatewayId]),
+      e=>e.code==='55000');
+
+    // A new field observation must immediately invalidate the recorded
+    // acceptance, even when the new observation also says "passed".
+    const staleReport=await report(manager.cookie,{
+      checkKey:'traffic_lab',reportedStatus:'reported_pass',expectedVersion:1,
+      note:'A second traffic lab test was reported passed after the platform documentation review.'});
+    assert.equal(staleReport.status,201);
+    const staleList=await request(sitesPath(orgOne),{cookie:viewer.cookie});
+    assert.equal(staleList.body.sites.find(s=>s.id===siteOne).gateways[0]
+      .checklistReview.current,false);
+    const newAcceptance=await checklist(admin.cookie,{...reviewInput,expectedVersion:2,
+      note:'Updated field evidence reviewed again after the new traffic laboratory observation.'});
+    assert.equal(newAcceptance.status,201);
+    assert.equal(newAcceptance.body.review.version,3);
+    assert.equal(newAcceptance.body.review.current,true);
+
     const suspendedReview=await review(admin.cookie,orgOne,siteOne,'approved','suspended');
     assert.equal(suspendedReview.status,200);
     assert.equal(suspendedReview.body.site.approvalStatus,'suspended');
+    const suspendedGateway=(await request(sitesPath(orgOne),{cookie:viewer.cookie})).body
+      .sites.find(s=>s.id===siteOne).gateways[0];
+    assert.equal(suspendedGateway.checklistReview.current,false,
+      'Changing site approval must invalidate earlier checklist acceptance.');
+    assert.equal((await checklist(admin.cookie,{...reviewInput,expectedVersion:3})).status,409);
     assert.equal((await report(manager.cookie,{...observation,expectedVersion:2})).status,403,
       'Suspended pilot sites must not accept new field reports.');
     assert.equal(suspendedReview.body.site.reviewVersion,2);
