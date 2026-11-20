@@ -103,3 +103,18 @@ test('Accounting Start requires zero counters and source event replay is not res
     'Same packet is accepted offline; a future live service must deduplicate and authenticate the NAS.');
   assert.throws(()=>inspect(build([...parts,integer(42,1)]),SECRET));
 });
+
+test('authenticated packet with two safe counters but unsafe sum cannot enter JS-number lab accounting',()=>{
+  const parts=[
+    str(32,'lab-mikrotik-001'),str(44,'lab-session-0001'),integer(40,3),
+    integer(42,0xffffffff),integer(52,0x001fffff),
+    integer(43,1),integer(53,0),
+  ];
+  const result=inspect(build(parts),SECRET);
+  assert.equal(result.accounting.inputBytes,'9007199254740991');
+  assert.equal(result.accounting.outputBytes,'1');
+  assert.equal(result.accounting.totalBytes,'9007199254740992');
+  assert.equal(result.accounting.fitsPostgresBigint,true);
+  assert.equal(result.accounting.labCounterCompatible,false);
+  assert.equal(result.productionSafe,false);
+});

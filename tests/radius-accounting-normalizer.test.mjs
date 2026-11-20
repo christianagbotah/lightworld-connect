@@ -81,3 +81,25 @@ test('malformed, spoofed or incomplete RADIUS lab attributes fail closed',()=>{
     assert.throws(()=>normalize({...base(),...fields}),undefined,JSON.stringify(fields));
   }
 });
+
+test('combined accounting total must also fit JavaScript safe integer limit',()=>{
+  // Two independently safe counters may sum beyond Number.MAX_SAFE_INTEGER.
+  const input={
+    'NAS-Identifier':'lab-nas-0001',
+    'Acct-Session-Id':'lab-session-0001',
+    'Acct-Status-Type':'Interim-Update',
+    'Acct-Input-Octets':0xffffffff,
+    'Acct-Input-Gigawords':0x001fffff,
+    'Acct-Output-Octets':1,
+    'Acct-Output-Gigawords':0,
+  };
+  const exact=normalize(input);
+  assert.equal(exact.inputBytes,'9007199254740991');
+  assert.equal(exact.outputBytes,'1');
+  assert.equal(exact.totalBytes,'9007199254740992');
+  assert.equal(exact.fitsPostgresBigint,true);
+  assert.equal(exact.labCounterCompatible,false);
+  const safe=normalize({...input,'Acct-Output-Octets':0});
+  assert.equal(safe.totalBytes,'9007199254740991');
+  assert.equal(safe.labCounterCompatible,true);
+});

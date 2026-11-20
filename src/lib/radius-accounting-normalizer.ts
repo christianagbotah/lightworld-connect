@@ -112,6 +112,7 @@ export function normalizeRadiusAccountingAttributes(input: Record<string, unknow
     durationSeconds:durationSeconds?.toString() ?? null,
     fitsPostgresBigint:inputBytes <= PG_I64_MAX && outputBytes <= PG_I64_MAX
       && totalBytes <= PG_I64_MAX,
-    labCounterCompatible:inputBytes <= JS_SAFE_MAX && outputBytes <= JS_SAFE_MAX,
+    labCounterCompatible:inputBytes <= JS_SAFE_MAX && outputBytes <= JS_SAFE_MAX
+      && totalBytes <= JS_SAFE_MAX,
   };
 }
