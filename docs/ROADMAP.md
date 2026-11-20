@@ -107,3 +107,6 @@
 
 - [x] Development: platform-only documented gateway checklist review over five self-reported field checks, two-person reporter/reviewer separation, immutable versioned acceptance/rejection events and automatic stale-evidence invalidation, with tenant-scoped read-only UI
 - [ ] Genuine gateway onboarding: device hardware identity/ownership proof, registered serial/certificate, expiration/revocation and mutual TLS or secure pilot tunnel, authenticated FreeRADIUS configuration, actual accounting and Disconnect/CoA, incident fail-safe, independent on-site QA
+
+- [x] Development: versioned MikroTik hardware identity **claims** (model, factory serial, unicast MAC), global cross-gateway duplicate prevention, immutable correction audits, tenant-bound console view and secured administrative updates
+- [ ] Verified hardware identity: independent device proof-of-possession, manufacturer/serial provenance validation, registered transport identity, secure paired FreeRADIUS client credentials, revocation and live onboarding diagnostics before authorizing network services

@@ -351,6 +351,90 @@ test('console roles prevent self-escalation, cross-partner access and live activ
     assert.equal(gatewayViewer.body.sites.find(s=>s.id===siteOne).gateways.length,1);
     assert.equal(gatewayViewer.body.sites.find(s=>s.id===siteOne).gateways[0].status,'proposed');
     const gatewayId=gatewayCreated.body.gateway.id;
+    const hardwarePath=(orgId,sid,gid)=>gatewayPath(orgId,sid)+'/'+gid+'/hardware';
+    const hardwareRecord=hardwarePath(orgOne,siteOne,gatewayId);
+    const serial='RB'+suffix.replaceAll('-','').slice(0,14).toUpperCase();
+    const hardwareLabel={
+      model:'hAP ax3',serialNumber:serial,baseMac:'00:0c:42:00:be:4a',
+      source:'device_label',expectedVersion:0,
+      note:'Field technician copied the RouterBOARD serial and physical MAC from the sticker.',
+    };
+    const hardware=(cookie,data=hardwareLabel,path=hardwareRecord,includeOrigin=true)=>
+      request(path,{method:'POST',cookie,data,includeOrigin});
+    assert.equal((await hardware(undefined)).status,401);
+    assert.equal((await hardware(viewer.cookie)).status,403);
+    assert.equal((await hardware(outsider.cookie)).status,403);
+    assert.equal((await hardware(manager.cookie,hardwareLabel,
+      hardwarePath(orgTwo,siteOne,gatewayId))).status,403);
+    assert.equal((await hardware(admin.cookie,hardwareLabel,
+      hardwarePath(orgTwo,siteOne,gatewayId))).status,404);
+    assert.equal((await hardware(manager.cookie,hardwareLabel,
+      hardwarePath(orgOne,randomUUID(),gatewayId))).status,404);
+    assert.equal((await hardware(manager.cookie,hardwareLabel,
+      hardwarePath(orgOne,siteOne,randomUUID()))).status,404);
+    assert.equal((await hardware(manager.cookie,hardwareLabel,hardwareRecord,false)).status,403);
+    assert.equal((await hardware(manager.cookie,{...hardwareLabel,baseMac:'01:00:5e:00:00:01'})).status,400);
+    assert.equal((await hardware(manager.cookie,{...hardwareLabel,
+      note:'password: do-not-enter'})).status,400);
+    assert.equal((await hardware(manager.cookie,{...hardwareLabel,expectedVersion:2})).status,409);
+    const savedHardware=await hardware(manager.cookie);
+    assert.equal(savedHardware.status,201,JSON.stringify(savedHardware.body));
+    assert.equal(savedHardware.body.hardware.version,1);
+    assert.equal(savedHardware.body.hardware.serialNumber,serial);
+    assert.equal(savedHardware.body.hardware.baseMac,'00:0C:42:00:BE:4A');
+    assert.equal(savedHardware.body.hardware.reportedOnly,true);
+    assert.equal(savedHardware.body.hardware.identityVerified,false);
+    assert.equal(savedHardware.body.gatewayPaired,false);
+    assert.equal(savedHardware.body.credentialsIssued,false);
+    assert.equal(savedHardware.body.networkActivated,false);
+    assert.equal((await hardware(manager.cookie)).status,409);
+    const sameHardware=await hardware(manager.cookie,{...hardwareLabel,expectedVersion:1});
+    assert.equal(sameHardware.status,200);
+    assert.equal(sameHardware.body.unchanged,true);
+    const corrected=await hardware(manager.cookie,{...hardwareLabel,expectedVersion:1,
+      model:'hAP ax2',source:'routerboard_screen',
+      note:'Operator retested and corrected the hardware model from the RouterOS screen.'});
+    assert.equal(corrected.status,201,JSON.stringify(corrected.body));
+    assert.equal(corrected.body.hardware.version,2);
+    assert.equal(corrected.body.hardware.model,'hAP ax2');
+    const visibleHardware=await request(sitesPath(orgOne),{cookie:viewer.cookie});
+    assert.equal(visibleHardware.status,200);
+    const gatewayHardware=visibleHardware.body.sites.find(s=>s.id===siteOne).gateways[0];
+    assert.equal(gatewayHardware.hardware.version,2);
+    assert.equal(gatewayHardware.hardware.identityVerified,false);
+    assert.equal(gatewayHardware.status,'proposed');
+    assert.equal((await request(sitesPath(orgTwo),{cookie:admin.cookie})).body.sites.length,0);
+    const hardwareAudit=await pool.query(
+      'SELECT count(*)::int AS n FROM gateway_hardware_inventory_events WHERE gateway_id=$1',
+      [gatewayId]);
+    assert.equal(hardwareAudit.rows[0].n,2);
+    await assert.rejects(pool.query(
+      'DELETE FROM gateway_hardware_inventory_events WHERE gateway_id=$1',[gatewayId]),
+      e=>e.code==='55000');
+    await assert.rejects(pool.query(
+      "UPDATE gateway_hardware_inventory_events SET model='test' WHERE gateway_id=$1",
+      [gatewayId]),e=>e.code==='55000');
+
+    // Global UNIQUE constraints prevent a second proposed gateway from
+    // claiming the same serial or interface MAC, even across organizations.
+    const anotherGateway=await pool.query(
+      "INSERT INTO gateways(site_id,gateway_type,radius_nas_id,public_label,status) VALUES ($1,'mikrotik',$2,'Duplicate hardware fixture','proposed') RETURNING id",
+      [anotherSite.body.site.id,'test-unique-'+randomUUID()]);
+    const fixtureGatewayId=anotherGateway.rows[0].id;
+    for(const conflict of [
+      {serial_number:serial,base_mac:'00:0C:42:00:BE:4B'},
+      {serial_number:'OTHER'+suffix.replaceAll('-','').slice(0,10).toUpperCase(),
+       base_mac:'00:0C:42:00:BE:4A'},
+    ]){
+      await assert.rejects(pool.query(
+        `INSERT INTO gateway_hardware_inventory
+          (gateway_id,site_id,organization_id,model,serial_number,base_mac,version,reported_by)
+         VALUES($1,$2,$3,'hAP ax3',$4,$5,1,$6)`,
+        [fixtureGatewayId,anotherSite.body.site.id,orgOne,
+          conflict.serial_number,conflict.base_mac,manager.id]),
+        e=>e.code==='23505');
+    }
+
     const fieldPath=(orgId,sid,gid)=>gatewayPath(orgId,sid)+'/'+gid+'/field-checks';
     const checkedField=fieldPath(orgOne,siteOne,gatewayId);
     const observation={

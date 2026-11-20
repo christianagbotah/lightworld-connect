@@ -9,6 +9,7 @@ import { validatePilotSite, validateProposedGateway, validatePilotSiteReview } f
 import { renderGatewayFieldCheck, type GatewayFieldCheck, type GatewayFieldCheckRow } from './gateway-field-reports';
 import { checklistEvidenceHash } from './gateway-checklist-policy';
 import { renderGatewayChecklistReview, type GatewayChecklistReview } from './gateway-checklist-reviews';
+import { renderHardwareInventory, type GatewayHardwareInventory } from './gateway-hardware-inventory';
 
 
 export type PilotGateway = {
@@ -16,6 +17,7 @@ export type PilotGateway = {
   publicLabel: string | null; status: 'proposed'; createdAt: string;
   fieldChecks: GatewayFieldCheck[];
   checklistReview: GatewayChecklistReview | null;
+  hardware: GatewayHardwareInventory | null;
 };
 export type PilotSiteReview = {
   id: string; priorStatus: 'pending' | 'approved' | 'suspended';
@@ -44,11 +46,11 @@ type GatewayRow = {
 const SITE_FIELDS = 'id,partner_organization_id,name,address_text,region,country_code,geolat,geolong,approval_status,created_at,reviewed_at,review_note,review_version';
 const GATEWAY_FIELDS = 'id,site_id,radius_nas_id,gateway_type,public_label,status,created_at';
 
-function gateway(row: GatewayRow, fieldChecks: GatewayFieldCheck[] = [], checklistReview: GatewayChecklistReview | null = null): PilotGateway {
+function gateway(row: GatewayRow, fieldChecks: GatewayFieldCheck[] = [], checklistReview: GatewayChecklistReview | null = null, hardware: GatewayHardwareInventory | null = null): PilotGateway {
   return {
     id: row.id, siteId: row.site_id, nasId: row.radius_nas_id,
     gatewayType: row.gateway_type, publicLabel: row.public_label,
-    status: row.status, createdAt: row.created_at.toISOString(), fieldChecks, checklistReview,
+    status: row.status, createdAt: row.created_at.toISOString(), fieldChecks, checklistReview, hardware,
   };
 }
 function site(row: SiteRow, gateways: PilotGateway[] = [], reviewHistory: PilotSiteReview[] = []): PilotSite {
@@ -118,6 +120,12 @@ export async function listPilotSites(
     const organizationStatus = await db.query<{status:string}>(
       'SELECT status FROM organizations WHERE id=$1',[organizationId],
     );
+    const hardwareLabels=await db.query<{
+      gateway_id:string;model:string;serial_number:string;base_mac:string;
+      version:number;updated_at:Date;
+    }>(`SELECT gateway_id,model,serial_number,base_mac,version,updated_at
+        FROM gateway_hardware_inventory WHERE organization_id=$1`,[organizationId]);
+    const hardwareByGateway=new Map(hardwareLabels.rows.map(row=>[row.gateway_id,row]));
     const bySite = new Map<string,PilotGateway[]>();
     for (const row of gateways.rows) {
       const fieldChecks=checksByGateway.get(row.id)??[];
@@ -132,7 +140,8 @@ export async function listPilotSites(
             owningSite.approval_status==='approved',organizationStatus.rows[0]?.status!=='suspended')
         : null;
       const existing = bySite.get(row.site_id) ?? [];
-      existing.push(gateway(row,fieldChecks,reviewResult));
+      const identity=hardwareByGateway.get(row.id);
+      existing.push(gateway(row,fieldChecks,reviewResult,identity?renderHardwareInventory(identity):null));
       bySite.set(row.site_id,existing);
     }
     const reviews = await db.query<{

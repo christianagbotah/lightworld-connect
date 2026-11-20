@@ -40,10 +40,16 @@ type GatewayChecklistReview = {
   reviewedAt:string;current:boolean;documentationOnly:true;
   hardwareVerified:false;gatewayPaired:false;networkActivated:false;
 };
+type GatewayHardwareInventory = {
+  model:string;serialNumber:string;baseMac:string;version:number;reportedAt:string;
+  reportedOnly:true;identityVerified:false;gatewayPaired:false;
+  credentialsIssued:false;networkActivated:false;
+};
 type PilotGateway = {
   id: string; siteId: string; nasId: string; gatewayType: string; publicLabel: string | null;
   status: string; createdAt: string; fieldChecks: GatewayFieldCheck[];
   checklistReview:GatewayChecklistReview|null;
+  hardware:GatewayHardwareInventory|null;
 };
 type PilotReviewState = 'pending' | 'approved' | 'suspended';
 type SiteReviewEvent = {
@@ -95,6 +101,11 @@ export default function OperationsConsole() {
   const [checklistDecision,setChecklistDecision] = useState<'accepted'|'rejected'>('rejected');
   const [checklistNote,setChecklistNote] = useState('');
   const [savingChecklist,setSavingChecklist] = useState(false);
+  const [hardwareTarget,setHardwareTarget] = useState<{site:PilotSite;gateway:PilotGateway}|null>(null);
+  const [hardwareForm,setHardwareForm] = useState({
+    model:'',serialNumber:'',baseMac:'',source:'device_label' as 'device_label'|'routerboard_screen',note:'',
+  });
+  const [savingHardware,setSavingHardware] = useState(false);
   const [reviewSite, setReviewSite] = useState<PilotSite | null>(null);
   const [reviewDecision, setReviewDecision] = useState<PilotReviewState>('approved');
   const [reviewNote, setReviewNote] = useState('');
@@ -359,6 +370,38 @@ export default function OperationsConsole() {
     }finally{setSavingChecklist(false);}
   }
 
+  function openHardwareInventory(site:PilotSite,gateway:PilotGateway){
+    setHardwareTarget({site,gateway});
+    setHardwareForm({
+      model:gateway.hardware?.model??'',
+      serialNumber:gateway.hardware?.serialNumber??'',
+      baseMac:gateway.hardware?.baseMac??'',
+      source:'device_label',note:'',
+    });
+    setError('');
+  }
+  async function submitHardwareInventory(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();
+    if(!selected||!hardwareTarget||!canManagePilotSites)return;
+    setSavingHardware(true);setError('');setNotice('');
+    try {
+      await getJson(
+        '/api/console/organizations/'+encodeURIComponent(selected.id)
+        +'/sites/'+encodeURIComponent(hardwareTarget.site.id)
+        +'/gateways/'+encodeURIComponent(hardwareTarget.gateway.id)
+        +'/hardware',{
+          method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({...hardwareForm,
+            expectedVersion:hardwareTarget.gateway.hardware?.version??0}),
+        });
+      await refreshPilotSites(selected.id);
+      setHardwareTarget(null);
+      setNotice('Reported device labels saved. Ownership and physical hardware identity remain unverified; no gateway was paired.');
+    } catch(cause) {
+      setError(cause instanceof Error?cause.message:'Unable to save hardware labels.');
+    } finally{setSavingHardware(false);}
+  }
+
   async function revokeMember(member: Member) {
     if (!selected) return;
     setMemberPendingRevocation(null);
@@ -551,6 +594,11 @@ export default function OperationsConsole() {
                                     <Wifi size={15}/>
                                     <div><strong>{gateway.publicLabel || gateway.nasId}</strong>
                                       <small>NAS ID: {gateway.nasId}</small>
+                                      <small>{gateway.hardware
+                                        ? 'Claimed MikroTik '+gateway.hardware.model+' · serial '+
+                                          gateway.hardware.serialNumber+' · MAC '+gateway.hardware.baseMac+
+                                          ' · not hardware verified'
+                                        : 'Physical hardware labels: not recorded; unpaired'}</small>
                                       <small>Self-reported field checks: {gateway.fieldChecks.length}/5 · no independent hardware verification</small>
                                       <small>{gateway.checklistReview
                                         ? 'Platform documentation review: '+gateway.checklistReview.decision+
@@ -574,6 +622,12 @@ export default function OperationsConsole() {
                                     {canManagePilotSites && site.approvalStatus!=='suspended' && <button type="button"
                                       className="console-small-button" disabled={!principal.recentlyAuthenticated || savingField}
                                       onClick={()=>openGatewayFieldCheck(site,gateway)}>Record field test</button>}
+                                    {canManagePilotSites&&site.approvalStatus!=='suspended'&&
+                                      <button type="button" className="console-small-button"
+                                        disabled={!principal.recentlyAuthenticated||savingHardware}
+                                        onClick={()=>openHardwareInventory(site,gateway)}>
+                                        {gateway.hardware?'Correct hardware labels':'Record hardware labels'}
+                                      </button>}
                                     {principal.platformAdmin && site.approvalStatus==='approved' &&
                                       <button type="button" className="console-small-button"
                                         disabled={!principal.recentlyAuthenticated || savingChecklist}
@@ -725,6 +779,61 @@ export default function OperationsConsole() {
                     <button className="console-action" type="submit"
                       disabled={savingField||!principal.recentlyAuthenticated}>
                       {savingField?'Recording…':'Record observation'}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
+            {hardwareTarget && (
+              <div className="console-dialog-backdrop" role="presentation"
+                onMouseDown={event=>{
+                  if(event.target===event.currentTarget&&!savingHardware)setHardwareTarget(null);
+                }}>
+                <form className="console-dialog console-site-review-dialog" role="dialog"
+                  aria-modal="true" aria-labelledby="gateway-hardware-label-title"
+                  onSubmit={submitHardwareInventory}>
+                  <h2 id="gateway-hardware-label-title">Record claimed MikroTik hardware identity</h2>
+                  <p><strong>{hardwareTarget.gateway.publicLabel||hardwareTarget.gateway.nasId}</strong>
+                    {' · '}{hardwareTarget.site.name}. Enter the model, RouterBOARD
+                    serial and factory interface MAC address from the device label or
+                    RouterOS screen. This is an unverified claim, not ownership proof
+                    or secure pairing. Do not enter a router password or shared secret.</p>
+                  <label>RouterBOARD model
+                    <input required minLength={3} maxLength={80} value={hardwareForm.model}
+                      placeholder="hAP ax3"
+                      onChange={event=>setHardwareForm(old=>({...old,model:event.target.value}))}/>
+                  </label>
+                  <label>Hardware serial number
+                    <input required minLength={6} maxLength={40} value={hardwareForm.serialNumber}
+                      placeholder="6737057562DD"
+                      onChange={event=>setHardwareForm(old=>({...old,serialNumber:event.target.value}))}/>
+                  </label>
+                  <label>Factory Ethernet interface MAC address
+                    <input required maxLength={17} value={hardwareForm.baseMac}
+                      placeholder="00:0C:42:00:BE:4A"
+                      onChange={event=>setHardwareForm(old=>({...old,baseMac:event.target.value}))}/>
+                  </label>
+                  <label>Source of label observation
+                    <select value={hardwareForm.source}
+                      onChange={event=>setHardwareForm(old=>({
+                        ...old,source:event.target.value as typeof old.source
+                      }))}>
+                      <option value="device_label">Physical device label</option>
+                      <option value="routerboard_screen">RouterOS RouterBOARD screen</option>
+                    </select>
+                  </label>
+                  <label>Inspection note (20–400 characters; no credentials)
+                    <textarea required minLength={20} maxLength={400} rows={3}
+                      value={hardwareForm.note}
+                      onChange={event=>setHardwareForm(old=>({...old,note:event.target.value}))}
+                      placeholder="Describe where the model, serial and interface MAC were observed"/>
+                  </label>
+                  <div className="console-dialog-actions">
+                    <button type="button" className="console-small-button"
+                      disabled={savingHardware} onClick={()=>setHardwareTarget(null)}>Cancel</button>
+                    <button type="submit" className="console-action"
+                      disabled={savingHardware||!principal.recentlyAuthenticated}>
+                      {savingHardware?'Recording…':'Save reported labels'}
                     </button>
                   </div>
                 </form>
