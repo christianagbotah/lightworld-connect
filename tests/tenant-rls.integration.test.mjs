@@ -65,10 +65,20 @@ test('restricted PostgreSQL partner reader sees only assigned tenant rows and ca
       "INSERT INTO partner_settlements(partner_organization_id,period_start,period_end,gross_pesewas,partner_due_pesewas) VALUES ($1,'2026-01-01','2026-01-31',1000,300),($2,'2026-01-01','2026-01-31',2000,600)",
       [orgA,orgB],
     );
+    const gatewayA=(await client.query('SELECT id FROM gateways WHERE site_id=$1',[siteA])).rows[0].id;
+    const gatewayB=(await client.query('SELECT id FROM gateways WHERE site_id=$1',[siteB])).rows[0].id;
+    await client.query(
+      `INSERT INTO gateway_field_check_events
+       (gateway_id,site_id,organization_id,actor_id,check_key,reported_status,note,version)
+       VALUES ($1,$2,$3,$4,'power_backup','reported_pass',$5,1),
+              ($6,$7,$8,$9,'power_backup','reported_fail',$10,1)`,
+      [gatewayA,siteA,orgA,customerA,'Partner A reports a test pass with backup power.',
+       gatewayB,siteB,orgB,customerB,'Partner B reports a backup power failure.'],
+    );
 
     await client.query('CREATE ROLE ' + testRole + ' NOLOGIN NOBYPASSRLS');
     await client.query(
-      'GRANT SELECT ON organizations, organization_memberships, organization_contacts, sites, gateways, partner_settlements TO ' + testRole,
+      'GRANT SELECT ON organizations, organization_memberships, organization_contacts, sites, gateways, gateway_field_check_events, partner_settlements TO ' + testRole,
     );
     await client.query('GRANT EXECUTE ON FUNCTION public.lwc_authenticated_customer() TO ' + testRole);
     await client.query('SET LOCAL ROLE ' + testRole);
@@ -84,7 +94,8 @@ test('restricted PostgreSQL partner reader sees only assigned tenant rows and ca
     const tables = [
       ['organizations','id',orgA], ['organization_contacts','organization_id',orgA],
       ['organization_memberships','organization_id',orgA], ['sites','id',siteA],
-      ['gateways','site_id',siteA], ['partner_settlements','partner_organization_id',orgA],
+      ['gateways','site_id',siteA], ['gateway_field_check_events','site_id',siteA],
+      ['partner_settlements','partner_organization_id',orgA],
     ];
     for (const [table,column,expected] of tables) {
       const result = await client.query('SELECT '+column+' AS id FROM '+table);
@@ -98,6 +109,8 @@ test('restricted PostgreSQL partner reader sees only assigned tenant rows and ca
     assert.deepEqual(other.rows.map(row=>row.id),[orgB]);
     const otherContacts = await client.query('SELECT organization_id FROM organization_contacts');
     assert.deepEqual(otherContacts.rows.map(row=>row.organization_id),[orgB]);
+    const otherChecks=await client.query('SELECT site_id,reported_status FROM gateway_field_check_events');
+    assert.deepEqual(otherChecks.rows,[{site_id:siteB,reported_status:'reported_fail'}]);
 
     // Suspending a membership immediately drops every partner-owned row.
     // Reset to table owner; a normal role cannot write under SELECT-only grants.
@@ -109,6 +122,7 @@ test('restricted PostgreSQL partner reader sees only assigned tenant rows and ca
     await client.query('SET LOCAL ROLE ' + testRole);
     assert.equal((await client.query('SELECT id FROM organizations')).rowCount,0);
     assert.equal((await client.query('SELECT id FROM sites')).rowCount,0);
+    assert.equal((await client.query('SELECT id FROM gateway_field_check_events')).rowCount,0);
 
     await client.query('SAVEPOINT writer_rejection');
     await assert.rejects(

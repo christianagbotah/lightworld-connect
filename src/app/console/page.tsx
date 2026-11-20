@@ -22,9 +22,22 @@ type Organization = {
   addressText: string | null; role: 'platform_admin' | PartnerRole; createdAt: string;
 };
 type Member = { customerId: string; email: string; displayName: string; role: PartnerRole; status: string };
+type GatewayCheckKey = 'physical_installation'|'power_backup'|'guest_isolation'|'radius_lab'|'traffic_lab';
+type GatewayFieldCheck = {
+  id: string; gatewayId: string; checkKey: GatewayCheckKey;
+  reportedStatus: 'not_tested'|'reported_pass'|'reported_fail';
+  note: string; version: number; reportedAt: string;
+};
+const gatewayCheckLabels: Record<GatewayCheckKey,string> = {
+  physical_installation:'Physical installation',
+  power_backup:'Power and backup',
+  guest_isolation:'Guest network isolation',
+  radius_lab:'RADIUS laboratory connectivity',
+  traffic_lab:'Traffic-counter laboratory test',
+};
 type PilotGateway = {
   id: string; siteId: string; nasId: string; gatewayType: string; publicLabel: string | null;
-  status: string; createdAt: string;
+  status: string; createdAt: string; fieldChecks: GatewayFieldCheck[];
 };
 type PilotReviewState = 'pending' | 'approved' | 'suspended';
 type SiteReviewEvent = {
@@ -67,6 +80,11 @@ export default function OperationsConsole() {
   const [loadingPilotSites, setLoadingPilotSites] = useState(false);
   const [savingSite, setSavingSite] = useState(false);
   const [savingGateway, setSavingGateway] = useState(false);
+  const [fieldTarget, setFieldTarget] = useState<{site:PilotSite;gateway:PilotGateway}|null>(null);
+  const [fieldKey, setFieldKey] = useState<GatewayCheckKey>('physical_installation');
+  const [fieldStatus, setFieldStatus] = useState<'not_tested'|'reported_pass'|'reported_fail'>('not_tested');
+  const [fieldNote, setFieldNote] = useState('');
+  const [savingField, setSavingField] = useState(false);
   const [reviewSite, setReviewSite] = useState<PilotSite | null>(null);
   const [reviewDecision, setReviewDecision] = useState<PilotReviewState>('approved');
   const [reviewNote, setReviewNote] = useState('');
@@ -266,6 +284,38 @@ export default function OperationsConsole() {
     } finally { setSavingGateway(false); }
   }
 
+  function openGatewayFieldCheck(site:PilotSite,gateway:PilotGateway){
+    setFieldTarget({site,gateway});
+    setFieldKey('physical_installation');
+    setFieldStatus('not_tested');
+    setFieldNote('');
+    setError('');
+  }
+  async function submitGatewayFieldCheck(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();
+    if(!selected||!fieldTarget||!canManagePilotSites)return;
+    const previous=fieldTarget.gateway.fieldChecks.find(entry=>entry.checkKey===fieldKey);
+    setSavingField(true);
+    setError('');
+    setNotice('');
+    try {
+      await getJson(
+        '/api/console/organizations/'+encodeURIComponent(selected.id)
+        +'/sites/'+encodeURIComponent(fieldTarget.site.id)
+        +'/gateways/'+encodeURIComponent(fieldTarget.gateway.id)+'/field-checks',
+        {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+          checkKey:fieldKey,reportedStatus:fieldStatus,note:fieldNote,
+          expectedVersion:previous?.version??0,
+        })},
+      );
+      await refreshPilotSites(selected.id);
+      setFieldTarget(null);
+      setNotice('Field observation recorded. This is self-reported, not independently verified. No network credentials or customer access were activated.');
+    }catch(cause){
+      setError(cause instanceof Error?cause.message:'Unable to save gateway field observation.');
+    }finally{setSavingField(false);}
+  }
+
   async function revokeMember(member: Member) {
     if (!selected) return;
     setMemberPendingRevocation(null);
@@ -457,8 +507,22 @@ export default function OperationsConsole() {
                                   <div className="console-gateway" key={gateway.id}>
                                     <Wifi size={15}/>
                                     <div><strong>{gateway.publicLabel || gateway.nasId}</strong>
-                                      <small>NAS ID: {gateway.nasId}</small></div>
+                                      <small>NAS ID: {gateway.nasId}</small>
+                                      <small>Self-reported field checks: {gateway.fieldChecks.length}/5 · no independent hardware verification</small>
+                                      {gateway.fieldChecks.length>0 && <details className="console-gateway-findings">
+                                        <summary>View observations</summary>
+                                        {gateway.fieldChecks.map(check=>(
+                                          <div key={check.id}>
+                                            <strong>{gatewayCheckLabels[check.checkKey]}: {check.reportedStatus.replaceAll('_',' ')}</strong>
+                                            <small>{check.note} · {new Date(check.reportedAt).toLocaleString()}</small>
+                                          </div>
+                                        ))}
+                                      </details>}
+                                    </div>
                                     <span className={'console-state-pill ' + gateway.status}>{gateway.status}</span>
+                                    {canManagePilotSites && site.approvalStatus!=='suspended' && <button type="button"
+                                      className="console-small-button" disabled={!principal.recentlyAuthenticated || savingField}
+                                      onClick={()=>openGatewayFieldCheck(site,gateway)}>Record field test</button>}
                                   </div>
                                 ))}
                               </div>
@@ -563,6 +627,50 @@ export default function OperationsConsole() {
                     </>
                   )}
                 </section>
+              </div>
+            )}
+            {fieldTarget && (
+              <div className="console-dialog-backdrop" role="presentation"
+                onMouseDown={event=>{if(event.target===event.currentTarget&&!savingField)setFieldTarget(null);}}>
+                <form className="console-dialog console-site-review-dialog" role="dialog"
+                  aria-modal="true" aria-labelledby="gateway-field-dialog-title" onSubmit={submitGatewayFieldCheck}>
+                  <h2 id="gateway-field-dialog-title">Record gateway field observation</h2>
+                  <p><strong>{fieldTarget.gateway.publicLabel||fieldTarget.gateway.nasId}</strong> ·
+                    {fieldTarget.site.name}. These are unverified, self-reported findings.
+                    Never enter access passwords, API keys or shared secrets.
+                    Recording a pass will not activate or pair a router.</p>
+                  <label>Inspection item
+                    <select value={fieldKey} onChange={event=>{
+                      setFieldKey(event.target.value as GatewayCheckKey);
+                      setFieldStatus('not_tested');setFieldNote('');
+                    }}>
+                      {(Object.entries(gatewayCheckLabels) as [GatewayCheckKey,string][]).map(([key,label])=>(
+                        <option value={key} key={key}>{label}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>Self-reported result
+                    <select value={fieldStatus}
+                      onChange={event=>setFieldStatus(event.target.value as typeof fieldStatus)}>
+                      <option value="not_tested">Not tested</option>
+                      <option value="reported_pass">Reported pass (unverified)</option>
+                      <option value="reported_fail">Reported failure</option>
+                    </select>
+                  </label>
+                  <label>Observation note (15–600 characters, no credentials)
+                    <textarea value={fieldNote} rows={3} required minLength={15} maxLength={600}
+                      onChange={event=>setFieldNote(event.target.value)}
+                      placeholder="Describe the observed test, equipment state and remaining work"/>
+                  </label>
+                  <div className="console-dialog-actions">
+                    <button type="button" className="console-small-button" disabled={savingField}
+                      onClick={()=>setFieldTarget(null)}>Cancel</button>
+                    <button className="console-action" type="submit"
+                      disabled={savingField||!principal.recentlyAuthenticated}>
+                      {savingField?'Recording…':'Record observation'}
+                    </button>
+                  </div>
+                </form>
               </div>
             )}
             {reviewSite && (

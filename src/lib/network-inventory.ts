@@ -6,10 +6,12 @@ import {
 import { withTenantReader } from './tenant-reader';
 import { InputError } from './auth-policy';
 import { validatePilotSite, validateProposedGateway, validatePilotSiteReview } from './network-policy';
+import { renderGatewayFieldCheck, type GatewayFieldCheck, type GatewayFieldCheckRow } from './gateway-field-reports';
 
 export type PilotGateway = {
   id: string; siteId: string; nasId: string; gatewayType: 'mikrotik';
   publicLabel: string | null; status: 'proposed'; createdAt: string;
+  fieldChecks: GatewayFieldCheck[];
 };
 export type PilotSiteReview = {
   id: string; priorStatus: 'pending' | 'approved' | 'suspended';
@@ -38,11 +40,11 @@ type GatewayRow = {
 const SITE_FIELDS = 'id,partner_organization_id,name,address_text,region,country_code,geolat,geolong,approval_status,created_at,reviewed_at,review_note,review_version';
 const GATEWAY_FIELDS = 'id,site_id,radius_nas_id,gateway_type,public_label,status,created_at';
 
-function gateway(row: GatewayRow): PilotGateway {
+function gateway(row: GatewayRow, fieldChecks: GatewayFieldCheck[] = []): PilotGateway {
   return {
     id: row.id, siteId: row.site_id, nasId: row.radius_nas_id,
     gatewayType: row.gateway_type, publicLabel: row.public_label,
-    status: row.status, createdAt: row.created_at.toISOString(),
+    status: row.status, createdAt: row.created_at.toISOString(), fieldChecks,
   };
 }
 function site(row: SiteRow, gateways: PilotGateway[] = [], reviewHistory: PilotSiteReview[] = []): PilotSite {
@@ -82,10 +84,27 @@ export async function listPilotSites(
        ORDER BY g.created_at DESC,g.id DESC LIMIT 500`,
       [organizationId],
     );
+    const latestFieldChecks = await db.query<GatewayFieldCheckRow>(
+      `SELECT id,gateway_id,check_key,reported_status,note,version,created_at
+       FROM (
+         SELECT e.*,row_number() OVER(
+           PARTITION BY gateway_id,check_key ORDER BY version DESC
+         ) AS rn
+         FROM gateway_field_check_events e
+         WHERE organization_id=$1
+       ) latest WHERE rn=1 ORDER BY gateway_id,check_key`,
+      [organizationId],
+    );
+    const checksByGateway = new Map<string,GatewayFieldCheck[]>();
+    for (const row of latestFieldChecks.rows) {
+      const existing = checksByGateway.get(row.gateway_id) ?? [];
+      existing.push(renderGatewayFieldCheck(row));
+      checksByGateway.set(row.gateway_id,existing);
+    }
     const bySite = new Map<string,PilotGateway[]>();
     for (const row of gateways.rows) {
       const existing = bySite.get(row.site_id) ?? [];
-      existing.push(gateway(row));
+      existing.push(gateway(row,checksByGateway.get(row.id) ?? []));
       bySite.set(row.site_id,existing);
     }
     const reviews = await db.query<{

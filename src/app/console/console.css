@@ -136,3 +136,9 @@
 .console-site-review-dialog label { display:grid; gap:8px; font-size:12px; font-weight:650; margin-bottom:17px; }
 .console-site-review-dialog select,.console-site-review-dialog textarea { width:100%; background:#0b2231; color:#f0ffff; border:1px solid #5a8591; border-radius:8px; padding:11px; font:inherit; resize:vertical; }
 .console-site-review-dialog select:focus-visible,.console-site-review-dialog textarea:focus-visible { outline:2px solid #70e8d4; }
+
+.console-gateway-findings { margin-top:7px; font-size:11px; color:#a8cbd1; }
+.console-gateway-findings summary { cursor:pointer; padding:4px 0; }
+.console-gateway-findings > div { display:grid; gap:4px; padding:8px 3px; border-top:1px solid #2c5260; }
+.console-gateway-findings strong { color:#cfefe7; font-size:11px; }
+.console-gateway-findings small { color:#a1bfc9; line-height:1.55; }

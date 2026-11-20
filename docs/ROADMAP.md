@@ -101,3 +101,6 @@
 
 - [x] Offline engineering: deterministic RFC 2866 Accounting-Request binary packet verifier, authenticator and safe TLV-length/duplicate checks, exact RFC 2869 usage conversion, fixed-vector and tampering regression tests (no network listener)
 - [ ] Real hardware acceptance: mutually trusted and authenticated NAS transport, full RouterOS attribute dictionary and FreeRADIUS deployment, configured test MikroTik device, robust retransmission and replay correlation, accounting vs. entitlement verification, quota enforcement and CoA/Disconnect laboratory proof
+
+- [x] Development: self-reported, audited gateway installation and laboratory checklist with tenant-safe partner reads, administrator-only versioned writes, console UI and no network activation
+- [ ] Real pilot: independently verify installation evidence, network segregation, router firmware, authenticated NAS/RADIUS link, reliable usage counters and disconnect recovery with actual equipment

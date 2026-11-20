@@ -40,6 +40,16 @@ test('tenant reader authenticates as a separate login with no owner elevation or
       quotes:true,memberships:true,sessions:false,credentials:false,
       order_update:false,session_lookup:true,
     });
+    const fieldAccess=await client.query(
+      `SELECT
+        has_table_privilege(current_user,'public.gateway_field_check_events','SELECT') AS can_read,
+        has_table_privilege(current_user,'public.gateway_field_check_events','INSERT') AS can_insert,
+        has_table_privilege(current_user,'public.gateway_field_check_events','UPDATE') AS can_update,
+        has_table_privilege(current_user,'public.gateway_field_check_events','DELETE') AS can_delete`,
+    );
+    assert.deepEqual(fieldAccess.rows[0],{
+      can_read:true,can_insert:false,can_update:false,can_delete:false,
+    });
     const privilege = await client.query(
       'SELECT rolsuper,rolbypassrls,rolcreaterole,rolcreatedb FROM pg_roles WHERE rolname=current_user',
     );

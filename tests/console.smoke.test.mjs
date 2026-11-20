@@ -350,6 +350,66 @@ test('console roles prevent self-escalation, cross-partner access and live activ
     assert.equal(gatewayViewer.status,200,JSON.stringify(gatewayViewer.body));
     assert.equal(gatewayViewer.body.sites.find(s=>s.id===siteOne).gateways.length,1);
     assert.equal(gatewayViewer.body.sites.find(s=>s.id===siteOne).gateways[0].status,'proposed');
+    const gatewayId=gatewayCreated.body.gateway.id;
+    const fieldPath=(orgId,sid,gid)=>gatewayPath(orgId,sid)+'/'+gid+'/field-checks';
+    const checkedField=fieldPath(orgOne,siteOne,gatewayId);
+    const observation={
+      checkKey:'guest_isolation',reportedStatus:'reported_pass',expectedVersion:0,
+      note:'Guest isolation was reported as passed by the installation technician in a lab observation.',
+    };
+    const report=(cookie, data=observation, path=checkedField,includeOrigin=true)=>
+      request(path,{method:'POST',cookie,data,includeOrigin});
+    assert.equal((await report(undefined)).status,401);
+    assert.equal((await report(viewer.cookie)).status,403);
+    assert.equal((await report(outsider.cookie)).status,403);
+    assert.equal((await report(manager.cookie,observation,fieldPath(orgTwo,siteOne,gatewayId))).status,403);
+    assert.equal((await report(admin.cookie,observation,fieldPath(orgTwo,siteOne,gatewayId))).status,404);
+    assert.equal((await report(manager.cookie,observation,fieldPath(orgOne,randomUUID(),gatewayId))).status,404);
+    assert.equal((await report(manager.cookie,observation,fieldPath(orgOne,siteOne,randomUUID()))).status,404);
+    assert.equal((await report(manager.cookie,observation,checkedField,false)).status,403);
+    assert.equal((await report(manager.cookie,{...observation,reportedStatus:'certified'})).status,400);
+    assert.equal((await report(manager.cookie,{...observation,expectedVersion:3})).status,409);
+    assert.equal((await report(manager.cookie,{...observation,checkKey:'router_activation'})).status,400);
+    assert.equal((await report(manager.cookie,{...observation,note:'password: do-not-store-credentials'})).status,400);
+    const firstField=await report(manager.cookie);
+    assert.equal(firstField.status,201,JSON.stringify(firstField.body));
+    assert.equal(firstField.body.check.version,1);
+    assert.equal(firstField.body.check.reportedStatus,'reported_pass');
+    assert.equal(firstField.body.live,false);
+    assert.equal(firstField.body.gatewayPaired,false);
+    assert.equal(firstField.body.validatedByPlatform,false);
+    assert.equal((await report(manager.cookie)).status,409,'Stale version must not create another event.');
+    const sameField=await report(manager.cookie,{...observation,expectedVersion:1});
+    assert.equal(sameField.status,200);
+    assert.equal(sameField.body.unchanged,true);
+    assert.equal(sameField.body.check.version,1);
+    const updated=await report(manager.cookie,{...observation,expectedVersion:1,
+      reportedStatus:'reported_fail',
+      note:'The technician retested guest isolation and reported a failed connectivity boundary.'});
+    assert.equal(updated.status,201);
+    assert.equal(updated.body.check.version,2);
+    assert.equal(updated.body.check.reportedStatus,'reported_fail');
+    const afterField=await request(sitesPath(orgOne),{cookie:viewer.cookie});
+    const fieldGateway=afterField.body.sites.find(s=>s.id===siteOne).gateways[0];
+    assert.equal(fieldGateway.fieldChecks.length,1);
+    assert.equal(fieldGateway.fieldChecks[0].version,2);
+    assert.equal(fieldGateway.fieldChecks[0].reportedStatus,'reported_fail');
+    assert.equal(fieldGateway.status,'proposed');
+    const foreignField=await request(sitesPath(orgTwo),{cookie:admin.cookie});
+    assert.equal(foreignField.body.sites.length,0);
+    const eventHistory=await pool.query(
+      'SELECT count(*)::int AS count FROM gateway_field_check_events WHERE gateway_id=$1',[gatewayId]);
+    assert.equal(eventHistory.rows[0].count,2);
+    await assert.rejects(pool.query(
+      'DELETE FROM gateway_field_check_events WHERE gateway_id=$1',[gatewayId]),
+      error=>error.code==='55000');
+    await assert.rejects(pool.query(
+      "UPDATE gateway_field_check_events SET reported_status='not_tested' WHERE gateway_id=$1",
+      [gatewayId]),error=>error.code==='55000');
+    const fieldAudits=await pool.query(
+      "SELECT count(*)::int AS count FROM audit_events WHERE organization_id=$1 AND action='console.gateway.field_report'",
+      [orgOne]);
+    assert.equal(fieldAudits.rows[0].count,2);
     // Platform-only field-survey review; approval is documentation-only.
     // It MUST NOT activate an unpaired MikroTik gateway or issue credentials.
     const reviewPath=(orgId,sid)=>sitesPath(orgId)+'/'+sid+'/review';
@@ -394,6 +454,8 @@ test('console roles prevent self-escalation, cross-partner access and live activ
     const suspendedReview=await review(admin.cookie,orgOne,siteOne,'approved','suspended');
     assert.equal(suspendedReview.status,200);
     assert.equal(suspendedReview.body.site.approvalStatus,'suspended');
+    assert.equal((await report(manager.cookie,{...observation,expectedVersion:2})).status,403,
+      'Suspended pilot sites must not accept new field reports.');
     assert.equal(suspendedReview.body.site.reviewVersion,2);
     assert.equal((await request(gatewayPath(orgOne,siteOne),{
       method:'POST',cookie:manager.cookie,data:{
