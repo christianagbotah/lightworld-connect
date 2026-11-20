@@ -113,3 +113,13 @@
 
 - [x] LAB development: domain-separated Ed25519 public-key possession challenges with 256-bit random nonce, five-minute one-use expiry, bounded attempts, separate issuer/signer, version-bound stale detection, immutable proof events and tenant-scoped read-only status
 - [ ] Real device attestation: verifiable hardware-controlled identity or enrolled manufacturer-backed key, actual MikroTik secure channel / approved agent, trusted provisioning and revocation, FreeRADIUS NAS authentication, live accounting+CoA testing and independent field verification
+
+
+- [x] Offline-only MikroTik RADIUS fixture support for NAS address, accounting
+  delay and event time, plus bounded ordered capture diagnostics for suspected
+  retransmission, missing Start, counter regression and post-Stop traffic.
+  **No live device, trusted source IP, session authority or billing side effect.**
+- [ ] Live test: capture verified MikroTik → FreeRADIUS accounting across
+  deliberate delay/Identifier retries and dropped responses, correlated to
+  authenticated NAS identity and real quota/Disconnect behavior. Manual
+  device installation, segregated credentials and on-site pilot remain required.

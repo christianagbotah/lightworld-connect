@@ -7,19 +7,25 @@ import { normalizeRadiusAccountingAttributes, type RadiusAccountingPreview } fro
  *
  * MD5 + a shared secret is a legacy RADIUS requirement, NOT sufficient NAS
  * identity, replay protection or modern production transport security.
+ * NAS-IP-Address, Acct-Delay-Time and Event-Timestamp are displayed only as
+ * untrusted, unverified metadata. RFC 2866 retry delays change the packet
+ * authenticator and identifier; this parser makes NO deduplication claim.
  * No UDP socket, RADIUS response, network write or database operation here.
  */
-const MAX_PACKET_BYTES = 4095;
+const MAX_PACKET_BYTES = 4096;
 const MIN_PACKET_BYTES = 20;
 const TYPES: Readonly<Record<number, string>> = {
+  4:'NAS-IP-Address',
   32:'NAS-Identifier',
   40:'Acct-Status-Type',
+  41:'Acct-Delay-Time',
   42:'Acct-Input-Octets',
   43:'Acct-Output-Octets',
   44:'Acct-Session-Id',
   46:'Acct-Session-Time',
   52:'Acct-Input-Gigawords',
   53:'Acct-Output-Gigawords',
+  55:'Event-Timestamp',
 };
 const TEXT_TYPES = new Set([32,44]);
 
@@ -32,6 +38,12 @@ export type OfflineRadiusAccountingInspection = {
   legacyRequestAuthenticatorMatched: true;
   packetIdentifier: number;
   packetSha256: string;
+  /** Unauthenticated on-wire values. Never use for NAS pairing, entitlement or replay decisions. */
+  untrustedTransportHints: {
+    nasIpv4Address: string | null;
+    acctDelaySeconds: string | null;
+    eventTimestampSeconds: string | null;
+  };
   accounting: RadiusAccountingPreview;
 };
 
@@ -70,6 +82,9 @@ export function inspectOfflineRadiusAccountingRequest(
 
   const decoded: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
   const seen = new Set<number>();
+  const untrustedTransportHints: OfflineRadiusAccountingInspection['untrustedTransportHints'] = {
+    nasIpv4Address:null,acctDelaySeconds:null,eventTimestampSeconds:null,
+  };
   let offset = 20;
   while(offset < packet.length) {
     if (packet.length - offset < 2) {
@@ -91,7 +106,19 @@ export function inspectOfflineRadiusAccountingRequest(
     }
     seen.add(type);
     const value = packet.subarray(offset+2,offset+length);
-    if (TEXT_TYPES.has(type)) {
+    if (type === 4) {
+      if (value.length !== 4) {
+        throw new InputError('NAS-IP-Address must contain exactly four IPv4 octets.');
+      }
+      untrustedTransportHints.nasIpv4Address = Array.from(value).join('.');
+    } else if (type === 41 || type === 55) {
+      if (value.length !== 4) {
+        throw new InputError(attributeName + ' must be a four-octet integer.');
+      }
+      const valueString = value.readUInt32BE(0).toString();
+      if (type === 41) untrustedTransportHints.acctDelaySeconds = valueString;
+      else untrustedTransportHints.eventTimestampSeconds = valueString;
+    } else if (TEXT_TYPES.has(type)) {
       if (value.length < 1 || value.length > 100) {
         throw new InputError('Invalid RADIUS fixture identifier length.');
       }
@@ -122,6 +149,7 @@ export function inspectOfflineRadiusAccountingRequest(
     legacyRequestAuthenticatorMatched:true,
     packetIdentifier:packet[1],
     packetSha256:createHash('sha256').update(packet).digest('hex'),
+    untrustedTransportHints,
     accounting,
   };
 }

@@ -133,6 +133,29 @@ The `radius-packet-lab` module is a pure verifier for binary **test fixtures**, 
 
 The API intentionally has no UDP/TCP listener, no packet-response generation, no database storage and no session or entitlement mapping. A live implementation must be designed as a separate secure NAS/RADIUS service with modern transport security and replay/idempotency handling; this pure lab algorithm cannot be used as its authorization control by itself.
 
+## Offline MikroTik packet metadata and capture-trace diagnostics
+
+The offline RFC 2866 packet fixture inspector also recognizes strictly validated,
+single-occurrence `NAS-IP-Address` (type 4), `Acct-Delay-Time` (41), and
+`Event-Timestamp` (55). These are deliberately returned only as **untrusted
+transport hints** and are **not** passed through as session entitlement claims.
+Retransmitting a record with a changed delay may alter the RADIUS packet
+Identifier and Request Authenticator even when the accounting event is the same.
+
+`inspectOfflineRadiusAccountingTrace` accepts at most 200 ordered, fully
+verified **offline fixture** packets with a caller-supplied test secret. It flags
+possible retransmissions across delay/Identifier changes, missing/duplicate Start,
+counter or duration regressions, out-of-order timestamps and traffic after Stop.
+It does not mutate any databases, serve UDP, respond to RADIUS, authorize a
+session, contact a router or bill an account. In particular, equal counters or
+timestamps do not prove identical events; ordering may be a capture artifact.
+This output is diagnostic only, not a trusted idempotency or replay gate.
+
+Before real commissioning, a segregated FreeRADIUS environment must register
+the actual NAS identity over secured transport, prove device ownership and
+binding, and demonstrate authentic retransmission handling, Disconnect/CoA and
+quota enforcement on an isolated MikroTik.
+
 ## Gateway field-check workflow (development only, migration 0020)
 
 For each partner-owned proposed gateway, operators can capture versioned, self-reported physical installation, power, guest isolation, RADIUS lab and traffic lab observations. Every revision appends an immutable `gateway_field_check_events` row under a transaction locking organization, site and gateway in that order; the actor's current partner-manager/platform-staff privilege is checked again before insertion. A per-gateway/check/version uniqueness constraint, expected-version check and no-op idempotency prevent accidental concurrent overwrite. The site list joins only the most recent observation per check under an existing tenant-scoped reader pool; read-only RLS follows the parent gateway's site and partner membership. No observation constitutes proof of live hardware, operational network activation or a commercial entitlement.

@@ -214,6 +214,23 @@ database privilege audit.
 - Production design must choose a secure authenticated RADIUS transport (RADIUS/1.1 over TLS when compatible or an appropriately isolated protected NAS network), protect against replay/retransmission, bind a vetted router identity to a registered gateway, integrate authentic accounting with an entitled session, test real octet rollover, and audit Disconnect/CoA before permitting service.
 - Standards and rationale: RFC 2866's checksum uses MD5, a legacy primitive; RFC 9765 describes a RADIUS/1.1 profile that removes MD5 dependence. Neither a valid checksum nor a source NAS-Identifier in a decoded packet guarantees business authorization.
 
+### Offline MikroTik retry and trace diagnostics (no NAS trust)
+- Strict wire parsing recognizes NAS IPv4 source hints, Acct-Delay-Time and
+  Event-Timestamp (4-byte integer attributes) without using them as authenticated
+  source identity, proof of a valid clock or replay prevention. Unexpected,
+  malformed and duplicated attributes remain rejected.
+- RFC 2866 retransmissions can change the request Identifier and authenticator
+  when Acct-Delay-Time changes. A bounded ordered capture inspector compares
+  accounting fields across such variants and reports **possible** duplicates,
+  missing starts, regressing counters/times and records after Stop.
+- Neither equal-looking records nor the lab-shared-secret checksum proves
+  the same event or a trustworthy device. Capture reorder and clock errors can
+  produce false anomaly hints. The inspector cannot change Wi-Fi sessions,
+  provision customer access, send RADIUS replies or create financial entries.
+- Network activation remains blocked without real authenticated MikroTik and
+  FreeRADIUS integration, secure NAS provisioning/revocation, operational
+  idempotency and independent quota/Disconnect/CoA verification.
+
 ### Combined RADIUS usage precision (offline laboratory)
 - RFC 2869 Gigawords conversion and per-direction octet counters are represented with BigInt and exact decimal strings. The lab accounting compatibility flag must be **false** when either direction **or the sum of both directions** exceeds JavaScript's maximum safe integer, even if each direction individually fits. Otherwise downstream number-based total usage could silently round a byte.
 - PostgreSQL signed BIGINT compatibility remains a separate check for each counter and their combined total. Neither precision flag authenticates a router, authorizes a session, or permits real billing. The laboratory packet parser and JSON preview share this normalizer and have regression tests at the exact 2^53-1/2^53 boundary.

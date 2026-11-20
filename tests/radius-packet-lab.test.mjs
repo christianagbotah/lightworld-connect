@@ -41,6 +41,9 @@ test('RFC 2866 deterministic known-answer packet matches authenticator and Gigaw
   assert.equal(response.accounting.totalBytes,'17179869306');
   assert.equal(response.accounting.durationSeconds,'3600');
   assert.equal(response.packetSha256,createHash('sha256').update(packet).digest('hex'));
+  assert.deepEqual(response.untrustedTransportHints,{
+    nasIpv4Address:null,acctDelaySeconds:null,eventTimestampSeconds:null,
+  });
   assert.equal(response.offlineFixtureOnly,true);
   assert.equal(response.productionSafe,false);
   assert.equal(response.nasIdentityVerified,false);
@@ -117,4 +120,43 @@ test('authenticated packet with two safe counters but unsafe sum cannot enter JS
   assert.equal(result.accounting.fitsPostgresBigint,true);
   assert.equal(result.accounting.labCounterCompatible,false);
   assert.equal(result.productionSafe,false);
+});
+
+test('MikroTik-style NAS address, retry delay and event time are untrusted wire hints only',()=>{
+  const original=build([...standard(),tlv(4,Buffer.from([192,0,2,25])),
+    integer(41,0),integer(55,1780000000)]);
+  const retry=build([...standard(),tlv(4,Buffer.from([192,0,2,25])),
+    integer(41,17),integer(55,1780000000)],SECRET,38);
+  const first=inspect(original,SECRET),second=inspect(retry,SECRET);
+  assert.deepEqual(first.untrustedTransportHints,{
+    nasIpv4Address:'192.0.2.25',acctDelaySeconds:'0',eventTimestampSeconds:'1780000000',
+  });
+  assert.equal(second.untrustedTransportHints.acctDelaySeconds,'17');
+  assert.equal(second.untrustedTransportHints.eventTimestampSeconds,'1780000000');
+  assert.equal(first.accounting.totalBytes,second.accounting.totalBytes);
+  assert.notEqual(first.packetSha256,second.packetSha256);
+  for(const value of [first,second]){
+    assert.equal(value.productionSafe,false);
+    assert.equal(value.replayProtectionVerified,false);
+    assert.equal(value.nasIdentityVerified,false);
+    assert.equal(value.radiusTransportTrusted,false);
+    assert.equal(value.accounting.sessionAuthorized,false);
+  }
+});
+
+test('extra RADIUS lab fields reject malformed, duplicated or unsupported data',()=>{
+  const core=standard();
+  const invalid=[
+    tlv(4,Buffer.from([10,0,0])),
+    tlv(4,Buffer.from([10,0,0,1,0])),
+    tlv(41,Buffer.from([0,0,1])),
+    tlv(55,Buffer.from([0,0,1,2,3])),
+  ];
+  for(const field of invalid)assert.throws(()=>inspect(build([...core,field]),SECRET));
+  for(const type of [4,41,55]){
+    const value=type===4?tlv(type,Buffer.from([192,0,2,1])):integer(type,1);
+    assert.throws(()=>inspect(build([...core,value,value]),SECRET));
+  }
+  assert.throws(()=>inspect(build([...core,integer(4,1),str(1,'customer')]),SECRET));
+  assert.throws(()=>inspect(Buffer.alloc(4097),SECRET));
 });
