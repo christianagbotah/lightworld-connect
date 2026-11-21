@@ -1,0 +1,160 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import pg from 'pg';
+import {
+  enqueueOfflineEsimProvisioning as enqueue,
+  leaseOfflineEsimProvisioning as lease,
+} from '../src/lib/sandbox-esim-outbox.ts';
+
+const enabled=process.env.CI==='true' &&
+  process.env.LWC_ALLOW_CI_ESIM_OUTBOX==='yes' &&
+  Boolean(process.env.TEST_DATABASE_URL);
+
+test('CI-only sandbox eSIM queue is idempotent, serialized and never dispatches a provider', {
+  skip:!enabled, timeout:30000,
+}, async () => {
+  const url=new URL(process.env.TEST_DATABASE_URL);
+  assert.ok(['127.0.0.1','localhost'].includes(url.hostname));
+  assert.equal(url.pathname,'/lightworld_connect_ci');
+  const pool=new pg.Pool({connectionString:process.env.TEST_DATABASE_URL,
+    max:1,connectionTimeoutMillis:5000});
+  const db=await pool.connect();
+  let started=false;
+  try {
+    await db.query('BEGIN');
+    started=true;
+    const suffix=randomUUID().replaceAll('-','');
+    const customerId=randomUUID(), supplierId=randomUUID(), planId=randomUUID();
+    const orderId=randomUUID();
+    await db.query(
+      'INSERT INTO customers(id,email,display_name) VALUES ($1,$2,$3)',
+      [customerId,'prov-'+suffix+'@example.invalid','Disposable CI Customer'],
+    );
+    await db.query(
+      `INSERT INTO suppliers(id,supplier_kind,display_name,status)
+       VALUES ($1,'esim',$2,'sandbox')`,
+      [supplierId,'Disposable eSIM '+suffix],
+    );
+    await db.query(
+      `INSERT INTO plans(id,sku,name,channel,price_pesewas,validity_seconds,supplier_id)
+       VALUES ($1,$2,'Sandbox eSIM fixture','esim',100,3600,$3)`,
+      [planId,'outbox-'+suffix,supplierId],
+    );
+    await db.query(
+      `INSERT INTO orders(id,customer_id,plan_id,idempotency_key,status,
+        price_snapshot_pesewas,total_pesewas)
+       VALUES ($1,$2,$3,$4,'awaiting_payment',100,100)`,
+      [orderId,customerId,planId,'outbox-fixture-'+suffix],
+    );
+    const key='lwc-ci-'+suffix;
+    await assert.rejects(enqueue(db,orderId,supplierId,key), /paid-order sandbox/);
+    assert.equal((await db.query('SELECT id FROM provider_operations WHERE order_id=$1',[orderId])).rowCount,0);
+
+    // This flag is intentionally set only in the disposable CI transaction;
+    // it is not real payment, settlement evidence or commercial authorization.
+    await db.query("UPDATE orders SET status='paid' WHERE id=$1",[orderId]);
+    const first=await enqueue(db,orderId,supplierId,key);
+    const again=await enqueue(db,orderId,supplierId,key);
+    assert.deepEqual({
+      operationId:first.operationId,outboxId:first.outboxId,
+    },{
+      operationId:again.operationId,outboxId:again.outboxId,
+    });
+    assert.equal(first.replayed,false);
+    assert.equal(again.replayed,true);
+    for (const safety of [first,again]) {
+      assert.equal(safety.labOnly,true);
+      assert.equal(safety.providerRequestSent,false);
+      assert.equal(safety.activated,false);
+      assert.equal(safety.billed,false);
+    }
+    assert.equal((await db.query(
+      'SELECT count(*)::int AS count FROM provider_operations WHERE order_id=$1',[orderId]
+    )).rows[0].count,1);
+    const persisted=await db.query(
+      `SELECT state,payload,delivery_attempts,lease_token,leased_until
+       FROM outbox_messages WHERE id=$1`,[first.outboxId]);
+    assert.equal(persisted.rows[0].state,'pending');
+    assert.deepEqual(persisted.rows[0].payload,{});
+    assert.equal(persisted.rows[0].delivery_attempts,0);
+    assert.equal(persisted.rows[0].lease_token,null);
+
+    // Distinct idempotency keys cannot cause an initial duplicate provision.
+    await db.query('SAVEPOINT duplicate_initial_provision');
+    await assert.rejects(enqueue(db,orderId,supplierId,'lwc-ci-'+randomUUID().replaceAll('-','')),
+      error=>error.code==='23505');
+    await db.query('ROLLBACK TO SAVEPOINT duplicate_initial_provision');
+
+    // Payloads carrying activation information must never enter this outbox.
+    await db.query('SAVEPOINT secret_injection');
+    await assert.rejects(db.query(
+      `INSERT INTO outbox_messages(aggregate_type,aggregate_id,event_type,payload)
+       VALUES ('provider_operation',$1,'esim.provision.requested',$2::jsonb)`,
+      [first.operationId,JSON.stringify({activationCode:'UNSAFE_TEST_SECRET'})],
+    ),error=>error.code==='23514');
+    await db.query('ROLLBACK TO SAVEPOINT secret_injection');
+
+    // A supplier disabled before dispatch must not be claimable.
+    await db.query("UPDATE suppliers SET status='disabled' WHERE id=$1",[supplierId]);
+    assert.equal(await lease(db),null);
+    await db.query("UPDATE suppliers SET status='sandbox' WHERE id=$1",[supplierId]);
+    // A refund/cancellation after enqueuing suppresses a pending claim.
+    await db.query("UPDATE orders SET status='refunded' WHERE id=$1",[orderId]);
+    assert.equal(await lease(db),null);
+    await db.query('SAVEPOINT paid_required');
+    await assert.rejects(db.query(
+      `INSERT INTO outbox_messages(aggregate_type,aggregate_id,event_type,payload)
+       VALUES ('provider_operation',$1,'esim.provision.requested','{}'::jsonb)`,
+      [first.operationId],
+    ),error=>error.code==='23514');
+    await db.query('ROLLBACK TO SAVEPOINT paid_required');
+    await db.query("UPDATE orders SET status='paid' WHERE id=$1",[orderId]);
+
+    // Leases without both a token and expiry are invalid at SQL level.
+    await db.query('SAVEPOINT invalid_lease');
+    await assert.rejects(db.query(
+      "UPDATE outbox_messages SET state='leased' WHERE id=$1",[first.outboxId]),
+      error=>error.code==='23514');
+    await db.query('ROLLBACK TO SAVEPOINT invalid_lease');
+
+    // Claimed leases cannot be simultaneously claimed again.
+    const claimed=await lease(db);
+    assert.equal(claimed?.outboxId,first.outboxId);
+    assert.equal(claimed?.operationId,first.operationId);
+    assert.equal(claimed?.attempt,1);
+    assert.equal(claimed?.labOnly,true);
+    assert.equal(claimed?.providerRequestSent,false);
+    assert.match(claimed?.leaseToken ?? '', /^[0-9a-f-]{36}$/);
+    assert.equal(await lease(db),null);
+    const leased=await db.query(
+      'SELECT state,lease_token,leased_until,delivery_attempts FROM outbox_messages WHERE id=$1',
+      [first.outboxId],
+    );
+    assert.equal(leased.rows[0].state,'leased');
+    assert.equal(leased.rows[0].delivery_attempts,1);
+    assert.equal(leased.rows[0].lease_token,claimed.leaseToken);
+    assert.ok(leased.rows[0].leased_until instanceof Date);
+    // Even an elapsed lease cannot auto-reissue an ambiguous provider request.
+    await db.query("UPDATE outbox_messages SET leased_until=now()-interval '1 minute' WHERE id=$1",
+      [first.outboxId]);
+    assert.equal(await lease(db),null);
+    const operation=await db.query('SELECT state FROM provider_operations WHERE id=$1',[first.operationId]);
+    assert.equal(operation.rows[0].state,'queued');
+    const order=await db.query('SELECT status FROM orders WHERE id=$1',[orderId]);
+    assert.equal(order.rows[0].status,'paid');
+    assert.equal((await db.query('SELECT count(*)::int AS count FROM entitlements WHERE order_id=$1',[orderId])).rows[0].count,0);
+  } finally {
+    if (started) await db.query('ROLLBACK');
+    db.release();
+    await pool.end();
+  }
+});
+
+test('CI gate refuses offline queue outside explicitly enabled disposable CI', async () => {
+  if (enabled) return;
+  await assert.rejects(
+    enqueue({},randomUUID(),randomUUID(),'lwc-ci-'+randomUUID().replaceAll('-','')),
+    /CI loopback-only|unavailable/,
+  );
+});

@@ -31,7 +31,7 @@ Open `http://localhost:3000`.
 - `/api/auth/mfa/setup`, `/api/auth/mfa/confirm`, `/api/auth/mfa/status` — authenticated TOTP enrollment with encrypted secrets and one-time recovery codes.
 - `/api/demo/orders` — validation-only order simulation. **No customer charges or provisioning.**
 - `db/schema.sql`, `db/migrations/` and `db/migrate.mjs` — explicit, transaction-safe PostgreSQL migrations.
-- `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, `docs/SECURITY.md` — implementation guidance and security gates.
+- `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, `docs/SECURITY.md`, `docs/PROVISIONING_OUTBOX.md` — architecture, release gates, security and CI-only provisioning-outbox controls.
 
 ## Product architecture
 

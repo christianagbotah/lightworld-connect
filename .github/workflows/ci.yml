@@ -74,6 +74,8 @@ jobs:
           LWC_ALLOW_CI_PROFILE_WRITER: 'yes'
         run: node scripts/provision-ci-profile-writer.mjs
       - name: Verify unit and database transactions
+        env:
+          LWC_ALLOW_CI_ESIM_OUTBOX: 'yes'
         run: npm test
       - name: Build account routes in production mode
         run: npm run build
