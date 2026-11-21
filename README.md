@@ -36,6 +36,12 @@ Open `http://localhost:3000`.
 
 One customer identity and payment experience, **two independent entitlements**: Wi-Fi traffic is carried by partner broadband/gateways; eSIM traffic is carried by licensed carrier/wholesale providers. The cloud is the control plane, **not** the customer data-traffic path.
 
+### eSIM activation data protection (development-only cryptographic primitive)
+
+`src/lib/esim-activation-vault.ts` seals future supplier-delivered activation strings as a versioned AES-256-GCM binary envelope for the existing `entitlements.encrypted_activation_data` field. Each seal uses a fresh 96-bit nonce and authenticated associated data for the **entitlement UUID, supplier reference, and versioned key ID**. Key identifiers support managed rotation; key bytes must be kept outside PostgreSQL, source control, telemetry and customer-visible responses. The helper can inspect non-sensitive envelope metadata, while opening the secret requires the matching entitlement/reference and an explicitly supplied keyring. Migration `0024_esim_activation_envelope` rejects obvious plaintext/non-eSIM blobs in this column; its SQL marker check **does not** establish authenticity without AES-GCM verification.
+
+This is **not** a provisioning or activation feature and is not wired to HTTP, suppliers or payments. No eSIM activation string is stored by a live service yet. Real integration still needs contracted suppliers, encrypted key management with rotation/recovery, narrowly authorized audited customer reveal, endpoint redaction, deletion/retention policies, and independent threat-model/security review. Treat any supplier `activationCode` as sensitive plaintext in transit and immediately seal it before persistence.
+
 ## Safety gates
 
 - Do not advertise real bundles or accept real payments until wholesale contracts, coverage, price and regulatory terms are verified.

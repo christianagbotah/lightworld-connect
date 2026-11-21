@@ -1,5 +1,11 @@
 // Interface definitions for future contracted suppliers.
 // DO NOT attach real credentials or imply successful provisioning.
+// Supplier activationCode is highly sensitive and transient: any future
+// service consuming it MUST immediately encrypt it using
+// sealEsimActivationData (bound to entitlementId + supplierReference), avoid
+// logging/telemetry/API serialization, and control any eventual one-time
+// customer reveal with independent re-authentication and audit. The adapter
+// alone NEVER marks a commercial order paid or an entitlement active.
 export type ProvisioningResult =
   | { status: 'provisioned'; supplierReference: string; activationCode?: string }
   | { status: 'pending'; supplierReference: string }

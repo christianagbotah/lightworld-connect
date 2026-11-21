@@ -129,3 +129,6 @@
 
 - [x] Offline engineering: exact quota-to-Disconnect rehearsal combining synthetic RADIUS Accounting Start/Interim/Stop and simulated RFC 5176 ACK/NAK, with missing response, stale retransmission, suspicious evidence and no-network/no-billing tests
 - [ ] Hardware acceptance: couple trusted, registered MikroTik/FreeRADIUS live accounting to authoritative customer entitlement quotas, verified one-time disconnect requests, real ACK/NAK/retry behavior and observed post-disconnect session closure; complete independent on-site acceptance before live authorization
+
+- [x] Development: supplier-neutral AES-256-GCM eSIM activation secret envelope with fresh nonce, entitlement/reference/key-ID authenticated binding, key rotation and corruption/rebinding regression tests; SQL migration 0024 guards against obvious plaintext in eSIM entitlement storage.
+- [ ] Commercial eSIM: independently contracted provider API, approved per-tenant product mapping, managed encryption keys, KMS rotation/recovery, authorized/audited short-lived customer activation reveal, field-device verification, retention policy and independent security approval. No real activation or supplier-connected service is enabled.
