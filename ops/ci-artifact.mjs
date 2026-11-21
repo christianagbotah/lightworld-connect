@@ -5,7 +5,7 @@
  */
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -45,15 +45,23 @@ export function validateSourceLinks(folder, checkoutRoot) {
   }
 }
 
-function rejectSecretsAndLinks(folder) {
+export function validateBundledTree(folder, bundleRoot = folder) {
+  const approvedRoot = realpathSync(bundleRoot) + sep;
   for (const entry of readdirSync(folder, { withFileTypes: true })) {
     if (!safeArchivePath(entry.name)) throw new Error('Disallowed artifact entry: ' + entry.name);
     const full = join(folder, entry.name);
     const stat = lstatSync(full);
-    if (stat.isSymbolicLink() || (!stat.isDirectory() && !stat.isFile())) {
-      throw new Error('Symlinks and special files are not allowed in this artifact: ' + full.replace(root, '<checkout>') + ' (type=' + (stat.isSymbolicLink() ? 'symlink' : 'special') + ',mode=' + stat.mode.toString(8) + ')');
-    }
-    if (stat.isDirectory()) rejectSecretsAndLinks(full);
+    if (stat.isSymbolicLink()) {
+      // Next.js traced module aliases (e.g. .next/node_modules/pg-*) are
+      // legitimate only if their relative target resolves INSIDE the bundle.
+      const linked = readlinkSync(full);
+      let resolved;
+      try { resolved = realpathSync(full); } catch { throw new Error('Broken bundle dependency link: ' + entry.name); }
+      if (linked.startsWith('/') || !resolved.startsWith(approvedRoot)) {
+        throw new Error('External or absolute bundle dependency link: ' + entry.name);
+      }
+    } else if (stat.isDirectory()) validateBundledTree(full, bundleRoot);
+    else if (!stat.isFile()) throw new Error('Unsupported special artifact entry: ' + entry.name);
   }
 }
 
@@ -108,7 +116,7 @@ function packageDevelopmentArtifact() {
       paymentCaptureAllowed: false, esimDispatchAllowed: false,
     };
     writeFileSync(join(staging, 'RELEASE_MANIFEST.json'), JSON.stringify(manifest, null, 2) + '\n', { mode: 0o644 });
-    rejectSecretsAndLinks(staging);
+    validateBundledTree(staging);
     mkdirSync(outputDir, { recursive: true });
     const archive = artifactPath(sha);
     execFileSync('tar', ['-czf', archive, '-C', staging, '.']);
