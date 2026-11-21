@@ -5,10 +5,10 @@
  */
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { basename, join, resolve, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const app = 'lightworld-connect';
 const kind = 'development-demo-only';
@@ -25,6 +25,24 @@ export function safeArchivePath(member) {
   const pieces = member.split('/');
   if (pieces.includes('..') || pieces.some((part) => part.startsWith('.env') || ['.git', '.ssh', '.npmrc'].includes(part))) return false;
   return true;
+}
+
+// Next.js can place traced dependency symlinks inside standalone. Only
+// dereference those resolving to existing source files INSIDE this checkout.
+export function validateSourceLinks(folder, checkoutRoot) {
+  const approvedRoot = realpathSync(checkoutRoot) + sep;
+  for (const entry of readdirSync(folder, { withFileTypes: true })) {
+    if (!safeArchivePath(entry.name)) throw new Error('Disallowed source entry: ' + entry.name);
+    const full = join(folder, entry.name);
+    const stat = lstatSync(full);
+    if (stat.isSymbolicLink()) {
+      const resolved = realpathSync(full);
+      if (!resolved.startsWith(approvedRoot)) {
+        throw new Error('Standalone dependency link escapes approved checkout: ' + entry.name);
+      }
+    } else if (stat.isDirectory()) validateSourceLinks(full, checkoutRoot);
+    else if (!stat.isFile()) throw new Error('Unsupported special source entry: ' + entry.name);
+  }
 }
 
 function rejectSecretsAndLinks(folder) {
@@ -78,9 +96,11 @@ function packageDevelopmentArtifact() {
   }
   const staging = mkdtempSync(join(tmpdir(), 'lwc-ci-bundle-'));
   try {
-    cpSync(standalone, staging, { recursive: true, force: false });
+    validateSourceLinks(standalone, root);
+    cpSync(standalone, staging, { recursive: true, dereference: true, force: false });
     mkdirSync(join(staging, '.next'), { recursive: true });
-    cpSync(staticFiles, join(staging, '.next', 'static'), { recursive: true, force: false });
+    validateSourceLinks(staticFiles, root);
+    cpSync(staticFiles, join(staging, '.next', 'static'), { recursive: true, dereference: true, force: false });
     if (existsSync(join(root, 'public'))) cpSync(join(root, 'public'), join(staging, 'public'), { recursive: true, force: false });
     const manifest = {
       schemaVersion: 1, application: app, artifactKind: kind, sourceSha: sha,
