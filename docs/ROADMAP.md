@@ -126,3 +126,6 @@
 
 - [x] Offline engineering: RFC 5176 Disconnect-Request/ACK/NAK compatibility fixture builder and strict response verifier using legacy RADIUS authenticators, documentation-only NAS addresses, synthetic sessions, independent fixed vectors and no network side effects
 - [ ] Real disconnect acceptance: register independently trusted NAS, configure isolated FreeRADIUS/RouterOS incoming CoA connection and firewall, bind authenticated sessions to customer entitlements, verify actual RADIUS Disconnect/NAK/timeout/replay behavior and post-disconnect accounting on physical lab equipment
+
+- [x] Offline engineering: exact quota-to-Disconnect rehearsal combining synthetic RADIUS Accounting Start/Interim/Stop and simulated RFC 5176 ACK/NAK, with missing response, stale retransmission, suspicious evidence and no-network/no-billing tests
+- [ ] Hardware acceptance: couple trusted, registered MikroTik/FreeRADIUS live accounting to authoritative customer entitlement quotas, verified one-time disconnect requests, real ACK/NAK/retry behavior and observed post-disconnect session closure; complete independent on-site acceptance before live authorization

@@ -333,3 +333,24 @@ Run `node scripts/run-radius-disconnect-fixture.mjs` to inspect the included RFC
 **Hardware-stage prerequisites still blocking actual quota disconnect:** a physically deployed/approved MikroTik, independently authenticated NAS identity, protected FreeRADIUS-to-router transport, configured RouterOS `/radius incoming` listener with a firewall-restricted port matching the chosen policy, authorized session mapping, replay/duplicate handling, actual packet capture, NAK and timeout retry behavior, confirmation by subsequent real accounting, and independent outage/recovery tests. Port 3799 is the RFC 5176 convention but RouterOS documentation and actual configuration may differ; never open or configure a port from this offline fixture alone.
 
 References: [RFC 5176](https://datatracker.ietf.org/doc/html/rfc5176), [MikroTik RouterOS RADIUS manual](https://manual.mikrotik.com/docs/authentication-authorization-accounting/radius/).
+
+### Offline quota-to-Disconnect rehearsal (no live network action)
+
+`src/lib/radius-quota-rehearsal.ts` now connects the existing **offline RADIUS accounting trace inspector** to the existing **offline RFC 5176 Disconnect ACK/NAK fixture verifier**, without creating any on-wire RADIUS traffic or changing a subscriber. It is a pure standalone development diagnostic, never imported into a deployed API route.
+
+The rehearsed input requires a bounded array of synthetic accounting packet Buffers, an isolated **test-only** accounting secret, a positive safe-integer quota as an exact decimal string, and a Disconnect fixture with `lab-...` synthetic NAS/session/user identifiers and one of the RFC 5737 TEST-NET documentation IPv4 addresses. It validates that all accounting packets belong to the same unverified synthetic session, checks exact cumulative usage against the requested cap and rejects forged packet authenticators or impossible/unsafe quota values.
+
+Outcomes are explicitly distinct:
+
+- `quota_remaining`: the observed cumulative test usage remains below the cap; no Disconnect proposal is produced
+- `session_already_stopped`: accounting already shows a Stop; do not infer an active session, including if an earlier Interim-Update is retransmitted later
+- `review_accounting_evidence`: a missing Start, anomalous/reordered event, regressed counter, unsupported large count, or inconsistent NAS/session requires investigation; no Disconnect is proposed
+- `quota_reached_response_missing`: threshold crossed, but no simulated response exists; outcome remains unconfirmed, with an offline request SHA-256 only
+- `quota_reached_synthetic_ack`: a known-answer lab ACK validates against the exact generated request, **not** a physical disconnect
+- `quota_reached_synthetic_nak`: an authentic lab NAK was observed, with its synthetic Error-Cause; **not** an operational failure or subscriber change
+
+All results have `productionSafe=false`, `trustedNas=false`, `sessionAuthorized=false`, `quotaEnforced=false`, `actualDisconnectConfirmed=false`, `customerAccessChanged=false`, `networkTrafficSent=false` and `billed=false`. Identical interim reports and capture-order duplicates are **only possible retransmissions**, not authenticated replay identities; the rehearsal uses the most recent non-duplicate accepted accounting observation instead of a late retransmission after Stop.
+
+To inspect all five sample outcomes, run `node scripts/run-offline-quota-rehearsal.mjs`. This demonstration uses only public, synthetic constants; it never opens UDP/TCP sockets, calls a live gateway, writes SQL, or touches the customer payments/entitlement system.
+
+**Real quota enforcement remains blocked** on a deployed/tested MikroTik + FreeRADIUS setup with independent registered NAS identity, trusted transport, authoritative customer-session and quota binding, server-side deduplication, actual CoA/Disconnect ACK/NAK/timeout handling, and post-disconnect accounting confirmation. A checksum-valid lab ACK or self-reported serial is not evidence of real device termination.
