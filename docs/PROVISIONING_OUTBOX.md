@@ -23,3 +23,15 @@ Before introducing any real eSIM or Wi-Fi dispatcher:
 6. For Wi-Fi, validate physical MikroTik/FreeRADIUS pilots, independently authenticated NAS sessions, accounting and quota enforcement before any entitlement activation.
 
 **Not implemented here:** production jobs, supplier calls, full payment and entitlement flows, generic worker startup, live provisioning, or scheduled retries.
+
+## Increment 0027 — resolve a claimed CI lease without contacting a supplier
+
+`resolveOfflineEsimProvisioning(db,outboxId,operationId,leaseToken,simulationResult)` is a **CI-only** transaction helper with no network or provider adapter. It only works with the same explicit CI opt-in, disposable loopback `lightworld_connect_ci` login and open, caller-owned transaction as the queue and lease functions. The caller must roll back the transaction after its fixtures. Nothing in a production API, worker or scheduler invokes it.
+
+The only accepted result labels are `not_sent`, `mock_ack`, `mock_nak` and `unknown`. **There is deliberately no `succeeded` option.** `mock_ack` and `unknown` set the provider-operation state to `ambiguous`, never `succeeded`; `not_sent` and `mock_nak` set it to `failed`. Every outcome moves the outbox message to terminal `dead_letter` with a bounded `CI_...` code, clears the lease token and expiry and does **not** enqueue a retry. These names describe fabricated test scenarios, never real supplier replies.
+
+Migration 0027 introduces immutable, one-event-per-outbox/operation `sandbox_esim_resolution_events`. The insert guard separately verifies the active, unexpired matching lease token, queued operation, structurally single-unit paid eSIM order, matching plan and **sandbox** supplier under database locks. The transactional helper also enforces lease expiry, optimistic token matching, and exactly-once closure. Repeating an identical resolution is idempotent; different outcomes or tokens are refused. An expired lease cannot be resolved or reclaimed automatically, because the real-world analogue might have reached a supplier before the caller lost the response. Previous audit evidence is append-only. No tenant readers or application runtime identities are granted SELECT or DML on the internal resolution table.
+
+The integration test proves the DB guard rejects direct inserts using a forged token and a now-expired lease; an eligible synthetic resolution is terminal and retry-free; identical replay is harmless; altered replay is rejected; and UPDATE/DELETE of evidence fail. The transaction is rolled back, and no entitlements, activation records, supplier calls, accounting entries, or billable events are created.
+
+**Real fulfilment remains blocked** until authenticated supplier contracts/sandboxes, externally reconciled payment receipts and settlements, per-order-item provisioning, proper delayed-response reconciliation with supplier lookup APIs, robust key management, separate restricted dispatcher identity, operator dead-letter review, and independent regulatory and security sign-off.

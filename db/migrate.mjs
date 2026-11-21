@@ -41,6 +41,7 @@ const migrations = [
   ['0024_esim_activation_envelope', 'db/migrations/0024_esim_activation_envelope.sql'],
   ['0025_sandbox_provisioning_outbox', 'db/migrations/0025_sandbox_provisioning_outbox.sql'],
   ['0026_esim_order_cardinality', 'db/migrations/0026_esim_order_cardinality.sql'],
+  ['0027_sandbox_provision_resolution', 'db/migrations/0027_sandbox_provision_resolution.sql'],
 ];
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 1, connectionTimeoutMillis: 5000 });
 const client = await pool.connect();

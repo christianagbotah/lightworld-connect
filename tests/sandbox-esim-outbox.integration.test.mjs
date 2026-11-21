@@ -5,6 +5,7 @@ import pg from 'pg';
 import {
   enqueueOfflineEsimProvisioning as enqueue,
   leaseOfflineEsimProvisioning as lease,
+  resolveOfflineEsimProvisioning as resolve,
 } from '../src/lib/sandbox-esim-outbox.ts';
 
 const enabled=process.env.CI==='true' &&
@@ -180,8 +181,77 @@ test('CI-only sandbox eSIM queue is idempotent, serialized and never dispatches 
     await db.query("UPDATE outbox_messages SET leased_until=now()-interval '1 minute' WHERE id=$1",
       [first.outboxId]);
     assert.equal(await lease(db),null);
+    await assert.rejects(resolve(db,first.outboxId,first.operationId,
+      claimed.leaseToken,'mock_ack'),/Stale, expired/);
+    // Direct SQL insertion without a valid lease fails at the database guard,
+    // independent of the CI-only TypeScript helper.
+    await db.query('SAVEPOINT forged_resolution');
+    await assert.rejects(db.query(
+      `INSERT INTO sandbox_esim_resolution_events
+       (outbox_id,operation_id,lease_token,simulation_result,reason_code)
+       VALUES($1,$2,$3,'mock_ack','CI_MOCK_ACK')`,
+      [first.outboxId,first.operationId,randomUUID()],
+    ),error=>error.code==='23514');
+    await db.query('ROLLBACK TO SAVEPOINT forged_resolution');
+    // Simulate the lease not having expired. This is still a rolled-back,
+    // no-provider CI transaction, never a real remote response.
+    await db.query(
+      "UPDATE outbox_messages SET leased_until=now()+interval '30 seconds' WHERE id=$1",
+      [first.outboxId],
+    );
+    await assert.rejects(resolve(db,first.outboxId,first.operationId,
+      randomUUID(),'mock_ack'),/Stale, expired/);
+    const closed=await resolve(db,first.outboxId,first.operationId,
+      claimed.leaseToken,'mock_ack');
+    assert.equal(closed.replayed,false);
+    assert.equal(closed.labOnly,true);
+    assert.equal(closed.simulationResult,'mock_ack');
+    assert.equal(closed.operationState,'ambiguous');
+    assert.equal(closed.outboxState,'dead_letter');
+    assert.equal(closed.activated,false);
+    assert.equal(closed.providerRequestSent,false);
+    assert.equal(closed.entitlementCreated,false);
+    assert.equal(closed.retryScheduled,false);
+    assert.equal(closed.billed,false);
+    const identical=await resolve(db,first.outboxId,first.operationId,
+      claimed.leaseToken,'mock_ack');
+    assert.equal(identical.replayed,true);
+    await assert.rejects(resolve(db,first.outboxId,first.operationId,
+      claimed.leaseToken,'mock_nak'),/already exists for a different lease/);
+    await assert.rejects(resolve(db,first.outboxId,first.operationId,
+      randomUUID(),'mock_ack'),/already exists for a different lease/);
+    const resolution=await db.query(
+      `SELECT simulation_result,reason_code,lease_token
+       FROM sandbox_esim_resolution_events WHERE outbox_id=$1`,
+      [first.outboxId],
+    );
+    assert.equal(resolution.rowCount,1);
+    assert.equal(resolution.rows[0].simulation_result,'mock_ack');
+    assert.equal(resolution.rows[0].reason_code,'CI_MOCK_ACK');
+    assert.equal(resolution.rows[0].lease_token,claimed.leaseToken);
+    const deadLetter=await db.query(
+      'SELECT state,lease_token,leased_until,last_error_code FROM outbox_messages WHERE id=$1',
+      [first.outboxId],
+    );
+    assert.equal(deadLetter.rows[0].state,'dead_letter');
+    assert.equal(deadLetter.rows[0].lease_token,null);
+    assert.equal(deadLetter.rows[0].leased_until,null);
+    assert.equal(deadLetter.rows[0].last_error_code,'CI_MOCK_ACK');
+    assert.equal(await lease(db),null);
+    await db.query('SAVEPOINT mutate_resolution');
+    await assert.rejects(db.query(
+      "UPDATE sandbox_esim_resolution_events SET reason_code='CI_UNKNOWN' WHERE outbox_id=$1",
+      [first.outboxId],
+    ),error=>error.code==='55000');
+    await db.query('ROLLBACK TO SAVEPOINT mutate_resolution');
+    await db.query('SAVEPOINT delete_resolution');
+    await assert.rejects(db.query(
+      'DELETE FROM sandbox_esim_resolution_events WHERE outbox_id=$1',
+      [first.outboxId],
+    ),error=>error.code==='55000');
+    await db.query('ROLLBACK TO SAVEPOINT delete_resolution');
     const operation=await db.query('SELECT state FROM provider_operations WHERE id=$1',[first.operationId]);
-    assert.equal(operation.rows[0].state,'queued');
+    assert.equal(operation.rows[0].state,'ambiguous');
     const order=await db.query('SELECT status FROM orders WHERE id=$1',[orderId]);
     assert.equal(order.rows[0].status,'paid');
     assert.equal((await db.query('SELECT count(*)::int AS count FROM entitlements WHERE order_id=$1',[orderId])).rows[0].count,0);

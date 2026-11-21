@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { classifyOfflineProvisioningResolution, type OfflineProvisioningSimulation } from './sandbox-esim-resolution-policy.ts';
 import type { PoolClient } from 'pg';
 
 /**
@@ -195,4 +196,103 @@ export async function leaseOfflineEsimProvisioning(
     labOnly:true,
     providerRequestSent:false,
   };
+}
+
+export type SandboxProvisioningResolutionResult = {
+  operationId:string;outboxId:string;
+  simulationResult:OfflineProvisioningSimulation;
+  operationState:'failed'|'ambiguous';
+  outboxState:'dead_letter';
+  replayed:boolean;
+  labOnly:true;providerRequestSent:false;activated:false;billed:false;
+  entitlementCreated:false;retryScheduled:false;
+};
+
+/**
+ * CI-only resolution of one current lease. Every outcome terminates the queue
+ * item WITHOUT a supplier request or entitlement. Mock ACK is "ambiguous",
+ * not operational success. Expired leases cannot be resolved or reclaimed.
+ */
+export async function resolveOfflineEsimProvisioning(
+  db:PoolClient,
+  outboxId:string,
+  operationId:string,
+  leaseToken:string,
+  simulationResult:OfflineProvisioningSimulation,
+):Promise<SandboxProvisioningResolutionResult>{
+  await requireCiTransaction(db);
+  const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  if(!uuid.test(outboxId)||!uuid.test(operationId)||!uuid.test(leaseToken)){
+    throw new TypeError('Invalid disposable outbox lease identifiers.');
+  }
+  const decision=classifyOfflineProvisioningResolution(simulationResult);
+  const selected=await db.query<{
+    id:string;aggregate_id:string;state:string;lease_token:string|null;
+    leased_until:Date|null;last_error_code:string|null;
+    operation_state:string;
+  }>(
+    `SELECT m.id,m.aggregate_id,m.state,m.lease_token,m.leased_until,
+       m.last_error_code,po.state AS operation_state
+     FROM public.outbox_messages m
+     JOIN public.provider_operations po ON po.id=m.aggregate_id
+     WHERE m.id=$1 AND m.aggregate_id=$2
+       AND m.aggregate_type='provider_operation'
+       AND m.event_type='esim.provision.requested'
+       AND po.operation_kind='provision'
+     FOR UPDATE OF m,po`,
+    [outboxId,operationId],
+  );
+  const row=selected.rows[0];
+  if(!row)throw new Error('No matching CI provisioning lease.');
+  const existing=await db.query<{
+    simulation_result:OfflineProvisioningSimulation;lease_token:string;
+  }>(
+    'SELECT simulation_result,lease_token FROM public.sandbox_esim_resolution_events WHERE outbox_id=$1',
+    [outboxId],
+  );
+  const prior=existing.rows[0];
+  const flags={labOnly:true as const,providerRequestSent:false as const,
+    activated:false as const,billed:false as const,
+    entitlementCreated:false as const,retryScheduled:false as const};
+  const common={operationId,outboxId,simulationResult:decision.simulationResult,
+    operationState:decision.operationState,outboxState:'dead_letter' as const};
+  if(prior){
+    if(prior.lease_token!==leaseToken||prior.simulation_result!==decision.simulationResult
+      ||row.state!=='dead_letter'||row.last_error_code!==decision.reasonCode
+      ||row.operation_state!==decision.operationState){
+      throw new Error('A CI provisioning resolution already exists for a different lease/outcome.');
+    }
+    return {...common,replayed:true,...flags};
+  }
+  if(row.state!=='leased'||row.lease_token!==leaseToken||
+    !row.leased_until||row.leased_until.getTime()<=Date.now()||
+    row.operation_state!=='queued'){
+    throw new Error('Stale, expired or already resolved CI provisioning lease.');
+  }
+  // DB insert trigger independently enforces matching sandbox supplier,
+  // single paid eSIM unit and a currently valid lease under row locks.
+  await db.query(
+    `INSERT INTO public.sandbox_esim_resolution_events
+       (outbox_id,operation_id,lease_token,simulation_result,reason_code)
+     VALUES($1,$2,$3,$4,$5)`,
+    [outboxId,operationId,leaseToken,decision.simulationResult,decision.reasonCode],
+  );
+  const outbox=await db.query(
+    `UPDATE public.outbox_messages
+     SET state='dead_letter',lease_token=NULL,leased_until=NULL,
+       last_error_code=$2
+     WHERE id=$1 AND state='leased' AND lease_token=$3
+     RETURNING id`,
+    [outboxId,decision.reasonCode,leaseToken],
+  );
+  const operation=await db.query(
+    `UPDATE public.provider_operations
+     SET state=$2,updated_at=now()
+     WHERE id=$1 AND state='queued' RETURNING id`,
+    [operationId,decision.operationState],
+  );
+  if(!outbox.rowCount||!operation.rowCount){
+    throw new Error('CI provisioning resolution changed concurrently; roll back the transaction.');
+  }
+  return {...common,replayed:false,...flags};
 }
