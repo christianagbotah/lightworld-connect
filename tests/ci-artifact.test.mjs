@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { safeArchivePath, validateBundledTree, validateManifest, validateSourceLinks } from '../ops/ci-artifact.mjs';
+import { materializeExternalBundleLinks, safeArchivePath, validateBundledTree, validateManifest, validateSourceLinks } from '../ops/ci-artifact.mjs';
 
 const sha = 'a'.repeat(40);
 const manifest = {
@@ -67,6 +67,25 @@ test('bundled relative aliases must resolve inside their own release directory',
   } finally {
     rmSync(bundle, { recursive: true, force: true });
     rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+
+test('trusted checkout module aliases are copied into the bundle without outside links', () => {
+  const checkout = mkdtempSync(join(tmpdir(), 'lwc-checked-modules-'));
+  const bundle = mkdtempSync(join(tmpdir(), 'lwc-output-modules-'));
+  try {
+    mkdirSync(join(checkout, 'node_modules', 'pg'), { recursive: true });
+    writeFileSync(join(checkout, 'node_modules', 'pg', 'index.js'), 'no secrets');
+    mkdirSync(join(bundle, '.next', 'node_modules'), { recursive: true });
+    const alias = join(bundle, '.next', 'node_modules', 'pg-12345');
+    symlinkSync(join(checkout, 'node_modules', 'pg'), alias);
+    materializeExternalBundleLinks(bundle, bundle, checkout);
+    assert.equal(lstatSync(alias).isDirectory(), true, 'external symlink becomes a real directory');
+    validateBundledTree(bundle);
+  } finally {
+    rmSync(checkout, { recursive: true, force: true });
+    rmSync(bundle, { recursive: true, force: true });
   }
 });
 
