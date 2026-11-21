@@ -21,6 +21,20 @@ jobs:
       - run: npm run build
         env:
           NEXT_PUBLIC_DEMO_MODE: 'true'
+      # Explicitly a QA pilot. No publish, download-to-VPS or service cutover.
+      - name: Package restricted standalone development artifact
+        run: node ops/ci-artifact.mjs package
+        env:
+          NEXT_PUBLIC_DEMO_MODE: 'true'
+      - name: Verify archive, source commit and development-only manifest
+        run: node ops/ci-artifact.mjs verify
+      - name: Retain small pilot bundle briefly in GitHub Actions
+        uses: actions/upload-artifact@v4
+        with:
+          name: lightworld-connect-development-only-${{ github.sha }}
+          path: dist/ci-artifacts/*
+          if-no-files-found: error
+          retention-days: 3
 
   auth-integration:
     runs-on: ubuntu-latest
