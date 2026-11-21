@@ -16,6 +16,8 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  // CI packages a small, isolated standalone artifact; never deploy it automatically.
+  output: 'standalone',
   poweredByHeader: false,
   reactStrictMode: true,
   async headers() {
