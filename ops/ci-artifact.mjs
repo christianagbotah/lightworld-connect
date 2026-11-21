@@ -5,9 +5,9 @@
  */
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join, resolve, sep } from 'node:path';
+import { basename, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const app = 'lightworld-connect';
@@ -42,6 +42,44 @@ export function validateSourceLinks(folder, checkoutRoot) {
       }
     } else if (stat.isDirectory()) validateSourceLinks(full, checkoutRoot);
     else if (!stat.isFile()) throw new Error('Unsupported special source entry: ' + entry.name);
+  }
+}
+
+/**
+ * Next's output tracing may retain absolute links into checkout-local
+ * node_modules. They would be broken and unsafe in a downloaded tarball.
+ * Materialize only those checked, existing dependency targets; never follow
+ * arbitrary links into /tmp, home directories, environment files or peers.
+ */
+export function materializeExternalBundleLinks(folder, bundleRoot, sourceRoot, depth = 0) {
+  if (depth > 25) throw new Error('Excessive dependency-link nesting');
+  const bundlePrefix = realpathSync(bundleRoot) + sep;
+  const sourcePrefix = realpathSync(sourceRoot) + sep;
+  for (const entry of readdirSync(folder, { withFileTypes: true })) {
+    if (!safeArchivePath(entry.name)) throw new Error('Unsafe bundle entry: ' + entry.name);
+    const full = join(folder, entry.name);
+    const stat = lstatSync(full);
+    if (stat.isSymbolicLink()) {
+      const linked = readlinkSync(full);
+      let target;
+      try { target = realpathSync(full); } catch { throw new Error('Unresolved dependency alias: ' + entry.name); }
+      if (!linked.startsWith('/') && target.startsWith(bundlePrefix)) continue;
+      if (!target.startsWith(sourcePrefix)) throw new Error('Dependency alias points outside source checkout: ' + entry.name);
+      const sourceRelative = relative(sourceRoot, target);
+      const allowedDependencies = [
+        'node_modules' + sep,
+        '.next' + sep + 'standalone' + sep + 'node_modules' + sep,
+        '.next' + sep + 'standalone' + sep + '.next' + sep + 'node_modules' + sep,
+      ];
+      if (!safeArchivePath(sourceRelative) || !allowedDependencies.some((prefix) => sourceRelative.startsWith(prefix))) {
+        throw new Error('Dependency alias does not point to an approved module: ' + entry.name);
+      }
+      unlinkSync(full); // Only removes this disposable staging symlink.
+      cpSync(target, full, { recursive: true, dereference: true, force: false });
+      if (lstatSync(full).isDirectory()) materializeExternalBundleLinks(full, bundleRoot, sourceRoot, depth + 1);
+      else if (!lstatSync(full).isFile()) throw new Error('Invalid copied dependency type: ' + entry.name);
+    } else if (stat.isDirectory()) materializeExternalBundleLinks(full, bundleRoot, sourceRoot, depth + 1);
+    else if (!stat.isFile()) throw new Error('Unsafe special file: ' + entry.name);
   }
 }
 
@@ -116,6 +154,7 @@ function packageDevelopmentArtifact() {
       paymentCaptureAllowed: false, esimDispatchAllowed: false,
     };
     writeFileSync(join(staging, 'RELEASE_MANIFEST.json'), JSON.stringify(manifest, null, 2) + '\n', { mode: 0o644 });
+    materializeExternalBundleLinks(staging, staging, root);
     validateBundledTree(staging);
     mkdirSync(outputDir, { recursive: true });
     const archive = artifactPath(sha);
