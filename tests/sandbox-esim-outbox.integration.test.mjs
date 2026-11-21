@@ -54,6 +54,28 @@ test('CI-only sandbox eSIM queue is idempotent, serialized and never dispatches 
     // This flag is intentionally set only in the disposable CI transaction;
     // it is not real payment, settlement evidence or commercial authorization.
     await db.query("UPDATE orders SET status='paid' WHERE id=$1",[orderId]);
+    // A quantity-two order has one order ID but needs two independently
+    // identified provision items; the current queue MUST refuse it.
+    await db.query('UPDATE orders SET quantity=2,total_pesewas=200 WHERE id=$1',[orderId]);
+    await assert.rejects(enqueue(db,orderId,supplierId,key), /paid-order sandbox/);
+    assert.equal((await db.query('SELECT id FROM provider_operations WHERE order_id=$1',[orderId])).rowCount,0);
+    // The database trigger must also reject a direct SQL bypass of the app.
+    await db.query('SAVEPOINT multi_unit_bypass');
+    const bypassOperation=randomUUID();
+    await db.query(
+      "INSERT INTO provider_operations(id,order_id,supplier_id,operation_kind,idempotency_key) VALUES ($1,$2,$3,'provision',$4)",
+      [bypassOperation,orderId,supplierId,'lwc-ci-'+randomUUID().replaceAll('-','')],
+    );
+    await assert.rejects(db.query(
+      "INSERT INTO outbox_messages(aggregate_type,aggregate_id,event_type,payload) VALUES ('provider_operation',$1,'esim.provision.requested','{}'::jsonb)",
+      [bypassOperation],
+    ),error=>error.code==='23514');
+    await db.query('ROLLBACK TO SAVEPOINT multi_unit_bypass');
+
+    // A quantity-one order must also preserve its unit amount snapshot.
+    await db.query('UPDATE orders SET quantity=1,total_pesewas=99 WHERE id=$1',[orderId]);
+    await assert.rejects(enqueue(db,orderId,supplierId,key), /paid-order sandbox/);
+    await db.query('UPDATE orders SET total_pesewas=100 WHERE id=$1',[orderId]);
     const first=await enqueue(db,orderId,supplierId,key);
     const again=await enqueue(db,orderId,supplierId,key);
     assert.deepEqual({
@@ -79,6 +101,25 @@ test('CI-only sandbox eSIM queue is idempotent, serialized and never dispatches 
     assert.deepEqual(persisted.rows[0].payload,{});
     assert.equal(persisted.rows[0].delivery_attempts,0);
     assert.equal(persisted.rows[0].lease_token,null);
+
+    // Paid-order snapshots cannot be retroactively changed while provision
+    // intent exists, even if the outbox has not yet been leased.
+    for (const [column,value] of [
+      ['quantity',2],['total_pesewas',200],['price_snapshot_pesewas',99],
+    ]) {
+      await db.query('SAVEPOINT snapshot_mutation');
+      await assert.rejects(db.query(
+        `UPDATE orders SET ${column}=$1 WHERE id=$2`,[value,orderId],
+      ),error=>error.code==='23514');
+      await db.query('ROLLBACK TO SAVEPOINT snapshot_mutation');
+    }
+    const frozen=await db.query(
+      'SELECT quantity,price_snapshot_pesewas,total_pesewas FROM orders WHERE id=$1',
+      [orderId],
+    );
+    assert.equal(frozen.rows[0].quantity,1);
+    assert.equal(frozen.rows[0].price_snapshot_pesewas,'100');
+    assert.equal(frozen.rows[0].total_pesewas,'100');
 
     // Distinct idempotency keys cannot cause an initial duplicate provision.
     await db.query('SAVEPOINT duplicate_initial_provision');

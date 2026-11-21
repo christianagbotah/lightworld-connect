@@ -137,4 +137,5 @@
 - [ ] Production: migrate real entitlement, supplier and order writers to dedicated least-privilege services; independently audit transaction/session authorization, real usage semantics and regulated activation delivery before enabling commercial Wi-Fi or eSIM access.
 
 - [x] Development: SQL-guarded SANDBOX-only eSIM provider-operation queue with one initial request per order, empty/secret-free event payloads, paid-flag + supplier/plan relationship checks, bounded lease metadata and rollback-only CI enqueue/claim tests.
+- [x] Development: migration 0026 rejects multi-unit or inconsistent-amount initial eSIM requests and freezes quantity/amount snapshots after enqueue, with defense-in-depth queue/lease validation. This does not verify payment or provision a profile.
 - [ ] Production: authenticated merchant settlement before enqueue, itemized quantity/entitlement model, independent queue claim role and immutable external response ledger, vendor idempotency/ambiguous-result reconciliation, supplier contracts, regulatory signoff and validated on-device activation.

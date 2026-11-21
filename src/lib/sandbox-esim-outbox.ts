@@ -76,6 +76,7 @@ export async function enqueueOfflineEsimProvisioning(
      JOIN public.plans p ON p.id=o.plan_id
      JOIN public.suppliers s ON s.id=p.supplier_id
      WHERE o.id=$1 AND p.supplier_id=$2 AND o.status='paid'
+       AND o.quantity=1 AND o.total_pesewas=o.price_snapshot_pesewas
        AND p.channel='esim' AND s.supplier_kind='esim' AND s.status='sandbox'
      FOR SHARE OF o,p,s`,
     [orderId,supplierId],
@@ -165,6 +166,8 @@ export async function leaseOfflineEsimProvisioning(
         AND po.state='queued'
         AND po.operation_kind='provision'
         AND o.status='paid'
+        AND o.quantity=1
+        AND o.total_pesewas=o.price_snapshot_pesewas
         AND p.channel='esim'
         AND p.supplier_id=po.supplier_id
         AND s.supplier_kind='esim'

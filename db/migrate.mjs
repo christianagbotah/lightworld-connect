@@ -40,6 +40,7 @@ const migrations = [
   ['0023_gateway_lab_key_challenges', 'db/migrations/0023_gateway_lab_key_challenges.sql'],
   ['0024_esim_activation_envelope', 'db/migrations/0024_esim_activation_envelope.sql'],
   ['0025_sandbox_provisioning_outbox', 'db/migrations/0025_sandbox_provisioning_outbox.sql'],
+  ['0026_esim_order_cardinality', 'db/migrations/0026_esim_order_cardinality.sql'],
 ];
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 1, connectionTimeoutMillis: 5000 });
 const client = await pool.connect();
