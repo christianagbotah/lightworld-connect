@@ -112,7 +112,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npm run start -- --hostname 127.0.0.1 --port 3100 > /tmp/lwc-next-smoke.log 2>&1 &
+          # Standalone output needs its static assets copied for HTTP testing.
+          mkdir -p .next/standalone/.next
+          cp -a .next/static .next/standalone/.next/static
+          if [ -d public ]; then cp -a public .next/standalone/public; fi
+          PORT=3100 HOSTNAME=127.0.0.1 node .next/standalone/server.js > /tmp/lwc-next-smoke.log 2>&1 &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
           ready=0
