@@ -51,7 +51,7 @@ function rejectSecretsAndLinks(folder) {
     const full = join(folder, entry.name);
     const stat = lstatSync(full);
     if (stat.isSymbolicLink() || (!stat.isDirectory() && !stat.isFile())) {
-      throw new Error('Symlinks and special files are not allowed in this artifact: ' + entry.name);
+      throw new Error('Symlinks and special files are not allowed in this artifact: ' + full.replace(root, '<checkout>') + ' (type=' + (stat.isSymbolicLink() ? 'symlink' : 'special') + ',mode=' + stat.mode.toString(8) + ')');
     }
     if (stat.isDirectory()) rejectSecretsAndLinks(full);
   }
