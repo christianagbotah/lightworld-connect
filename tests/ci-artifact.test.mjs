@@ -1,0 +1,61 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { safeArchivePath, validateManifest } from '../ops/ci-artifact.mjs';
+
+const sha = 'a'.repeat(40);
+const manifest = {
+  schemaVersion: 1, application: 'lightworld-connect',
+  artifactKind: 'development-demo-only', sourceSha: sha,
+  demoMode: true, productionAllowed: false, networkActivationAllowed: false,
+  paymentCaptureAllowed: false, esimDispatchAllowed: false,
+};
+
+test('artifact path validation rejects traversal, absolute paths and secrets', () => {
+  for (const name of ['../outside', './folder/../../outside', '/etc/passwd', './.env.local', './.git/config', './.npmrc', './.ssh/key', 'abc\\outside', 'abc\noutside', '']) {
+    assert.equal(safeArchivePath(name), false, name);
+  }
+  for (const name of ['./', './server.js', './.next/server/app.js', './node_modules/next/package.json']) {
+    assert.equal(safeArchivePath(name), true, name);
+  }
+});
+
+test('artifact manifest is irrevocably development-only and tied to exact source', () => {
+  assert.equal(validateManifest(manifest, sha).sourceSha, sha);
+  for (const change of [
+    { productionAllowed: true }, { demoMode: false }, { paymentCaptureAllowed: true },
+    { esimDispatchAllowed: true }, { networkActivationAllowed: true },
+    { artifactKind: 'production' }, { sourceSha: '../not-a-commit' },
+  ]) assert.throws(() => validateManifest({ ...manifest, ...change }, sha));
+  assert.throws(() => validateManifest(manifest, 'b'.repeat(40)), /mismatch/);
+});
+
+test('CLI verification accepts matching synthetic bundle and rejects tampering', () => {
+  const working = mkdtempSync(join(tmpdir(), 'lwc-artifact-test-'));
+  const bundle = join(working, 'bundle');
+  const archive = join(working, 'fixture.tar.gz');
+  try {
+    mkdirSync(join(bundle, '.next', 'server'), { recursive: true });
+    mkdirSync(join(bundle, '.next', 'static'), { recursive: true });
+    writeFileSync(join(bundle, 'server.js'), 'fixture only');
+    writeFileSync(join(bundle, '.next', 'server', 'route.js'), 'fixture only');
+    writeFileSync(join(bundle, '.next', 'static', 'app.js'), 'fixture only');
+    writeFileSync(join(bundle, 'RELEASE_MANIFEST.json'), JSON.stringify(manifest));
+    execFileSync('tar', ['-czf', archive, '-C', bundle, '.']);
+    const checksum = createHash('sha256').update(readFileSync(archive)).digest('hex');
+    writeFileSync(archive + '.sha256', checksum + '  fixture.tar.gz\n');
+    writeFileSync(archive + '.manifest.json', JSON.stringify(manifest));
+    const cli = resolve('ops/ci-artifact.mjs');
+    const verify = (targetSha = sha) => spawnSync(process.execPath, [cli, 'verify', archive, targetSha], { encoding: 'utf8' });
+    assert.equal(verify().status, 0, verify().stderr);
+    assert.notEqual(verify('b'.repeat(40)).status, 0, 'wrong expected source');
+    writeFileSync(archive, 'untrusted modification', { flag: 'a' });
+    assert.notEqual(verify().status, 0, 'checksum detects modified archive');
+  } finally {
+    rmSync(working, { recursive: true, force: true });
+  }
+});
