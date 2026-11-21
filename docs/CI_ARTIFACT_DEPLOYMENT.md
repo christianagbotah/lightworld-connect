@@ -10,7 +10,7 @@ It publishes a GitHub Actions artifact (3-day retention) containing:
 - lightworld-connect-development-demo-only-<12-hex-SHA>.tar.gz
 - matching .tar.gz.sha256 and .tar.gz.manifest.json sidecars
 
-The embedded RELEASE_MANIFEST.json records the exact 40-character source SHA and states productionAllowed=false, demoMode=true, paymentCaptureAllowed=false, networkActivationAllowed=false and esimDispatchAllowed=false. The packager rejects symlinks, special files, secret-like entries, a non-standalone build or inconsistent GITHUB_SHA. The verification step checks the archive digest, safe filenames, server/static payload, manifest, sidecar and expected commit; failures break CI.
+The embedded RELEASE_MANIFEST.json records the exact 40-character source SHA and states productionAllowed=false, demoMode=true, paymentCaptureAllowed=false, networkActivationAllowed=false and esimDispatchAllowed=false. The packager rejects unsafe/external symlinks and special files; trusted Next.js dependency symlinks resolving entirely inside the checkout are dereferenced into ordinary files. It also rejects secret-like entries, a non-standalone build or inconsistent GITHUB_SHA. The verification step checks the archive digest, safe filenames, server/static payload, manifest, sidecar and expected commit; failures break CI.
 
 **A checksum and manifest alone are not cryptographic proof of who built or uploaded an artifact.** Operators must separately verify the trusted GitHub repository, workflow/run conclusion, commit SHA, approval and original download source. Never use the same downloadable sidecars as a substitute for trusted artifact provenance or authorization.
 
