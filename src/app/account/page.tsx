@@ -8,6 +8,32 @@ import {
 } from 'lucide-react';
 import './account.css';
 
+type CustomerEntitlement = {
+  id: string; orderId: string; channel: 'wifi' | 'esim';
+  status: 'pending' | 'active' | 'exhausted' | 'expired' | 'revoked' | 'failed';
+  allocatedBytes: string | null; usedBytes: string;
+  startsAt: string | null; expiresAt: string | null; createdAt: string;
+};
+
+function formatTraffic(bytesRaw: string): string {
+  const bytes = BigInt(bytesRaw);
+  const units = [
+    { name: 'TiB', factor: 1099511627776n },
+    { name: 'GiB', factor: 1073741824n },
+    { name: 'MiB', factor: 1048576n },
+    { name: 'KiB', factor: 1024n },
+  ];
+  for (const unit of units) {
+    if (bytes >= unit.factor) {
+      const hundredths = bytes * 100n / unit.factor;
+      return (hundredths / 100n).toLocaleString('en-GH') + '.' +
+        (hundredths % 100n).toString().padStart(2, '0') + ' ' + unit.name;
+    }
+  }
+  return bytes.toLocaleString('en-GH') + ' B';
+}
+
+
 type Account = { id: string; email: string; displayName: string; identityStatus: string; emailVerified: boolean; mfaEnabled: boolean };
 type AccountSession = {
   id: string; current: boolean; createdAt: string; expiresAt: string; mfaVerified: boolean;
@@ -34,6 +60,8 @@ export default function AccountPage() {
   const verificationAttempted = useRef(false);
   const [account, setAccount] = useState<Account | null>(null);
   const [quotes, setQuotes] = useState<DemoQuote[]>([]);
+  const [entitlements, setEntitlements] = useState<CustomerEntitlement[]>([]);
+  const [entitlementsAvailable, setEntitlementsAvailable] = useState(false);
   const [sandboxCheckouts, setSandboxCheckouts] = useState<SandboxCheckout[]>([]);
   const [sandboxEnabled, setSandboxEnabled] = useState(false);
   const [sandboxSaving, setSandboxSaving] = useState<string | null>(null);
@@ -70,6 +98,8 @@ export default function AccountPage() {
       if (response.status === 401) {
         setAccount(null);
         setQuotes([]);
+        setEntitlements([]);
+        setEntitlementsAvailable(false);
         setSessions([]);
         setSandboxCheckouts([]);
         return;
@@ -80,6 +110,8 @@ export default function AccountPage() {
         setAccount(data.account);
         setProfileName(data.account.displayName);
         setQuotes([]);
+        setEntitlements([]);
+        setEntitlementsAvailable(false);
         setSandboxCheckouts([]);
         try {
           const statusResponse = await fetch('/api/auth/mfa/status', { cache: 'no-store' });
@@ -104,6 +136,16 @@ export default function AccountPage() {
           }
         } catch {
           setSandboxEnabled(false);
+        }
+        try {
+          const entitlementResponse = await fetch('/api/account/entitlements', { cache: 'no-store' });
+          setEntitlementsAvailable(entitlementResponse.ok);
+          if (entitlementResponse.ok) {
+            const details = await entitlementResponse.json() as { entitlements?: CustomerEntitlement[] };
+            setEntitlements(Array.isArray(details.entitlements) ? details.entitlements : []);
+          }
+        } catch {
+          setEntitlementsAvailable(false);
         }
         try {
           const quoteResponse = await fetch('/api/account/quotes', { cache: 'no-store' });
@@ -188,6 +230,8 @@ export default function AccountPage() {
       if (!response.ok || !data.account) throw new Error(data.error || 'Unable to complete this request.');
       setAccount(data.account);
       setQuotes([]);
+      setEntitlements([]);
+      setEntitlementsAvailable(false);
       setSessions([]);
       setProfileName(data.account.displayName);
       setPassword('');
@@ -242,6 +286,8 @@ export default function AccountPage() {
       setNewPassword('');
       setAccount(null);
       setQuotes([]);
+      setEntitlements([]);
+      setEntitlementsAvailable(false);
       setMode('login');
       setMessage('Password changed. All old sessions are invalid. Sign in with your new password.');
     } catch (cause) {
@@ -324,6 +370,8 @@ export default function AccountPage() {
         setAccount(null);
         setSessions([]);
         setQuotes([]);
+        setEntitlements([]);
+        setEntitlementsAvailable(false);
         setMode('login');
         setMessage('Sessions revoked. Sign in again to continue.');
       } else {
@@ -405,6 +453,8 @@ export default function AccountPage() {
       setPassword('');
       setAccount(null);
       setQuotes([]);
+      setEntitlements([]);
+      setEntitlementsAvailable(false);
       setMode('login');
       setMessage('Password updated. All sessions have been signed out. Please sign in again.');
     } catch (cause) {
@@ -438,6 +488,8 @@ export default function AccountPage() {
       if (!response.ok) throw new Error('Unable to sign out.');
       setAccount(null);
       setQuotes([]);
+      setEntitlements([]);
+      setEntitlementsAvailable(false);
       setMfaSetup(null);
       setMfaRecoveryCodes([]);
       setSecondFactor('');
@@ -632,6 +684,29 @@ export default function AccountPage() {
                     Sign out all devices
                   </button>
                 </div>
+                <div className="account-divider"/>
+                <h3 className="account-subheading"><Signal size={17}/> Your connectivity plans</h3>
+                <p className="account-panel-lead">Read-only plan records from your account. Activation credentials and supplier references are never displayed here.</p>
+                {!entitlementsAvailable ? (
+                  <p className="account-muted" role="status">Secure plan history is not configured or is temporarily unavailable on this server.</p>
+                ) : entitlements.length ? (
+                  <div className="account-quote-list">
+                    {entitlements.map((item) => (
+                      <div className="account-quote-item" key={item.id}>
+                        <div>
+                          <strong>{item.channel === 'wifi' ? 'Wi-Fi access' : 'Mobile eSIM'} · {item.status.replaceAll('_', ' ')}</strong>
+                          <small>Recorded {new Date(item.createdAt).toLocaleDateString('en-GH')}</small>
+                          <small>Used: {formatTraffic(item.usedBytes)}
+                            {item.allocatedBytes ? ' / ' + formatTraffic(item.allocatedBytes) : ' · No recorded cap'}</small>
+                          {item.expiresAt && <small>Expires {new Date(item.expiresAt).toLocaleDateString('en-GH')}</small>}
+                        </div>
+                        <div className="account-quote-value"><small>Read only</small></div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="account-muted">No connectivity plans have been issued to this account. Saved demo quotes are not active plans.</p>
+                )}
                 <div className="account-divider"/>
                 <h3 className="account-subheading">Saved demo quotes</h3>
                 <p className="account-panel-lead">These are example selections only. They are not payments, orders, SIM activations or Wi-Fi access passes.</p>

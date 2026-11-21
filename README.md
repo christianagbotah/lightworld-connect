@@ -26,6 +26,7 @@ Open `http://localhost:3000`.
 - `/api/catalog`, `/api/hotspots`, `/api/health` — read-only demo endpoints.
 - `/api/auth/register`, `/api/auth/login`, `/api/auth/logout`, `/api/auth/email/*`, `/api/auth/password/*`, `/api/account` — DB-backed customer identity and recovery endpoints, fail closed without DATABASE_URL.
 - `/api/account/quotes` — authenticated, idempotent **demo quote** save/history with server-side price snapshots. Requires NEXT_PUBLIC_DEMO_MODE=true, never charges or provisions.
+- `/api/account/entitlements` — authenticated, read-only connectivity-plan history via a separate RLS-restricted database login. Activation data and supplier references are never exposed.
 - `/api/console/self`, `/api/console/organizations`, `/api/console/organizations/[id]/members` — restricted, audited platform/partner operations that require verified email and a verified MFA session.
 - `/api/auth/mfa/setup`, `/api/auth/mfa/confirm`, `/api/auth/mfa/status` — authenticated TOTP enrollment with encrypted secrets and one-time recovery codes.
 - `/api/demo/orders` — validation-only order simulation. **No customer charges or provisioning.**

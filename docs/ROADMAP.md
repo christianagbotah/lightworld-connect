@@ -132,3 +132,6 @@
 
 - [x] Development: supplier-neutral AES-256-GCM eSIM activation secret envelope with fresh nonce, entitlement/reference/key-ID authenticated binding, key rotation and corruption/rebinding regression tests; SQL migration 0024 guards against obvious plaintext in eSIM entitlement storage.
 - [ ] Commercial eSIM: independently contracted provider API, approved per-tenant product mapping, managed encryption keys, KMS rotation/recovery, authorized/audited short-lived customer activation reveal, field-device verification, retention policy and independent security approval. No real activation or supplier-connected service is enabled.
+
+- [x] Development: authenticated customer read-only entitlement history using a separate RLS-restricted PostgreSQL login and column-scoped grants; hides encrypted eSIM activation payloads and supplier references even from the tenant SQL reader; UI displays exact database-stored usage and never upgrades demo quotes.
+- [ ] Production: migrate real entitlement, supplier and order writers to dedicated least-privilege services; independently audit transaction/session authorization, real usage semantics and regulated activation delivery before enabling commercial Wi-Fi or eSIM access.

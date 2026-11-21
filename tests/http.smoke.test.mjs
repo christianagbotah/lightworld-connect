@@ -87,6 +87,15 @@ test('customer HTTP journey: origin protection, persistence, session lifecycle',
     assert.equal(result.body.account.displayName, 'Integration Customer');
   });
 
+  await t.test('plan history requires a valid session and exposes no dummy activations', async () => {
+    const anonymous = await call('/api/account/entitlements');
+    assert.equal(anonymous.status, 401);
+    const own = await call('/api/account/entitlements', { cookie: initialCookie });
+    assert.equal(own.status, 200);
+    assert.deepEqual(own.body, { entitlements: [], readOnly: true });
+    assert.ok(!JSON.stringify(own.body).includes('activationCode'));
+  });
+
   await t.test('profile mutation rejects missing Origin', async () => {
     const result = await call('/api/account', {
       method: 'PATCH', cookie: initialCookie,
@@ -114,6 +123,8 @@ test('customer HTTP journey: origin protection, persistence, session lifecycle',
     assert.equal(result.body.success, true);
     const denied = await call('/api/account', { cookie: initialCookie });
     assert.equal(denied.status, 401);
+    const planHistory = await call('/api/account/entitlements', { cookie: initialCookie });
+    assert.equal(planHistory.status, 401);
   });
 
   await t.test('invalid password is rejected', async () => {
