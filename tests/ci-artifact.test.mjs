@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { safeArchivePath, validateManifest } from '../ops/ci-artifact.mjs';
+import { safeArchivePath, validateManifest, validateSourceLinks } from '../ops/ci-artifact.mjs';
 
 const sha = 'a'.repeat(40);
 const manifest = {
@@ -32,6 +32,25 @@ test('artifact manifest is irrevocably development-only and tied to exact source
     { artifactKind: 'production' }, { sourceSha: '../not-a-commit' },
   ]) assert.throws(() => validateManifest({ ...manifest, ...change }, sha));
   assert.throws(() => validateManifest(manifest, 'b'.repeat(40)), /mismatch/);
+});
+
+
+test('only checkout-local traced symlinks may be dereferenced', () => {
+  const checkout = mkdtempSync(join(tmpdir(), 'lwc-source-link-test-'));
+  const outside = mkdtempSync(join(tmpdir(), 'lwc-outside-link-test-'));
+  try {
+    mkdirSync(join(checkout, 'standalone'));
+    mkdirSync(join(checkout, 'dependencies'));
+    writeFileSync(join(checkout, 'dependencies', 'safe.js'), 'safe');
+    writeFileSync(join(outside, 'secret.txt'), 'not for packaging');
+    symlinkSync('../dependencies/safe.js', join(checkout, 'standalone', 'inside'));
+    validateSourceLinks(join(checkout, 'standalone'), checkout);
+    symlinkSync(join(outside, 'secret.txt'), join(checkout, 'standalone', 'outside'));
+    assert.throws(() => validateSourceLinks(join(checkout, 'standalone'), checkout), /escapes approved checkout/);
+  } finally {
+    rmSync(checkout, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  }
 });
 
 test('CLI verification accepts matching synthetic bundle and rejects tampering', () => {
