@@ -5,7 +5,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { safeArchivePath, validateManifest, validateSourceLinks } from '../ops/ci-artifact.mjs';
+import { safeArchivePath, validateBundledTree, validateManifest, validateSourceLinks } from '../ops/ci-artifact.mjs';
 
 const sha = 'a'.repeat(40);
 const manifest = {
@@ -49,6 +49,23 @@ test('only checkout-local traced symlinks may be dereferenced', () => {
     assert.throws(() => validateSourceLinks(join(checkout, 'standalone'), checkout), /escapes approved checkout/);
   } finally {
     rmSync(checkout, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+
+test('bundled relative aliases must resolve inside their own release directory', () => {
+  const bundle = mkdtempSync(join(tmpdir(), 'lwc-bundle-links-'));
+  const outside = mkdtempSync(join(tmpdir(), 'lwc-bundle-outside-'));
+  try {
+    writeFileSync(join(bundle, 'real.js'), 'safe');
+    symlinkSync('real.js', join(bundle, 'alias.js'));
+    validateBundledTree(bundle);
+    writeFileSync(join(outside, 'secrets.txt'), 'not packageable');
+    symlinkSync(join(outside, 'secrets.txt'), join(bundle, 'external'));
+    assert.throws(() => validateBundledTree(bundle), /External or absolute bundle dependency link/);
+  } finally {
+    rmSync(bundle, { recursive: true, force: true });
     rmSync(outside, { recursive: true, force: true });
   }
 });
