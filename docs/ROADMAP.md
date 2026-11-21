@@ -123,3 +123,6 @@
   deliberate delay/Identifier retries and dropped responses, correlated to
   authenticated NAS identity and real quota/Disconnect behavior. Manual
   device installation, segregated credentials and on-site pilot remain required.
+
+- [x] Offline engineering: RFC 5176 Disconnect-Request/ACK/NAK compatibility fixture builder and strict response verifier using legacy RADIUS authenticators, documentation-only NAS addresses, synthetic sessions, independent fixed vectors and no network side effects
+- [ ] Real disconnect acceptance: register independently trusted NAS, configure isolated FreeRADIUS/RouterOS incoming CoA connection and firewall, bind authenticated sessions to customer entitlements, verify actual RADIUS Disconnect/NAK/timeout/replay behavior and post-disconnect accounting on physical lab equipment
