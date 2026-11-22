@@ -142,3 +142,6 @@
 
 - [x] Development-only: durable CI outbox lease resolution with four simulated outcomes, mandatory terminal dead-letter, conservative ambiguous handling for mock ACK/unknown, immutable one-off resolution evidence, stale/expired-token refusal, idempotent replay and no provider/activation side effects (migration 0027)
 - [ ] Commercial eSIM provisioning: signed merchant settlement evidence, item-level entitlement allocation, provider contract and authenticated sandbox, controlled dispatch, supplier status query/reconciliation, retry governance, manual dead-letter console and auditable activation/revocation
+
+- [x] Development: platform-administrator-only, MFA-protected read-only eSIM sandbox queue diagnostics and responsive console panel. Includes expired-lease and dead-letter counts, recent simulated resolution summaries, strict JSON-field allowlist, no dispatch/retry action and authorization/HTTP tests.
+- [ ] Operations before production: independently verified supplier statuses and payment evidence, least-privilege queue-reader identity, real provider attempt log, incident workflow with human-controlled reconciliation, sustained monitoring/alerting and an approved separate production console.

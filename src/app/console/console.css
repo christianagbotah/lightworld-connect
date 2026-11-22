@@ -142,3 +142,28 @@
 .console-gateway-findings > div { display:grid; gap:4px; padding:8px 3px; border-top:1px solid #2c5260; }
 .console-gateway-findings strong { color:#cfefe7; font-size:11px; }
 .console-gateway-findings small { color:#a1bfc9; line-height:1.55; }
+
+/* Development-only, administrator-scoped eSIM queue observability. */
+.console-provisioning-panel { margin-top:20px; }
+.console-provisioning-panel .console-panel-title { flex-wrap:wrap; align-items:center; }
+.console-provisioning-panel .console-small-button { min-height:36px; display:inline-flex; align-items:center; gap:7px; cursor:pointer; }
+.console-provisioning-panel .console-small-button:disabled { opacity:.65; cursor:progress; }
+.console-provisioning-metrics { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:9px; margin-bottom:13px; }
+.console-provisioning-metrics > div { min-width:0; display:grid; gap:6px; background:#0b2431; border:1px solid #365765; border-radius:10px; padding:12px; }
+.console-provisioning-metrics small { color:#9bbac8; font-size:10px; line-height:1.4; }
+.console-provisioning-metrics strong { font-size:22px; color:#effffb; font-variant-numeric:tabular-nums; }
+.console-provisioning-metrics .attention { border-color:#7b6745; }
+.console-provisioning-metrics .attention strong { color:#ffdda3; }
+.console-provisioning-list { max-height:320px; overflow-y:auto; display:grid; gap:8px; scrollbar-width:thin; scrollbar-color:#3d8e83 #0c2736; padding-right:4px; }
+.console-provisioning-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:11px 13px; border:1px solid #315567; border-radius:10px; background:#0b2533; }
+.console-provisioning-row > div { min-width:0; display:grid; gap:4px; }
+.console-provisioning-row strong { font-size:12px; color:#e9fff9; }
+.console-provisioning-row small { font-size:11px; color:#a3bdc9; line-height:1.5; }
+.console-provisioning-status { border:1px solid #4c877e; padding:6px 10px; border-radius:100px; color:#91e9db; font-size:11px; text-transform:capitalize; white-space:nowrap; }
+.console-provisioning-status.attention { border-color:#a17a45; color:#ffdc9e; }
+.console-provisioning-error { display:flex; align-items:center; gap:8px; color:#f7d0a4; font-size:12px; line-height:1.5; }
+@media (max-width:1050px) { .console-provisioning-metrics { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+@media (max-width:520px) {
+  .console-provisioning-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .console-provisioning-row { align-items:flex-start; flex-direction:column; }
+}

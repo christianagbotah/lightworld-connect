@@ -28,6 +28,7 @@ Open `http://localhost:3000`.
 - `/api/account/quotes` — authenticated, idempotent **demo quote** save/history with server-side price snapshots. Requires NEXT_PUBLIC_DEMO_MODE=true, never charges or provisions.
 - `/api/account/entitlements` — authenticated, read-only connectivity-plan history via a separate RLS-restricted database login. Activation data and supplier references are never exposed.
 - `/api/console/self`, `/api/console/organizations`, `/api/console/organizations/[id]/members` — restricted, audited platform/partner operations that require verified email and a verified MFA session.
+- `/api/console/provisioning-diagnostics` — read-only development-mode, platform-admin/MFA-gated eSIM queue status with no customer or provider secrets and no retry action.
 - `/api/auth/mfa/setup`, `/api/auth/mfa/confirm`, `/api/auth/mfa/status` — authenticated TOTP enrollment with encrypted secrets and one-time recovery codes.
 - `/api/demo/orders` — validation-only order simulation. **No customer charges or provisioning.**
 - `db/schema.sql`, `db/migrations/` and `db/migrate.mjs` — explicit, transaction-safe PostgreSQL migrations.

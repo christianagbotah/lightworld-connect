@@ -9,6 +9,24 @@ import {
 } from 'lucide-react';
 import './console.css';
 
+type ProvisioningDiagnostics = {
+  testOnly: true; readOnly: true; commercialActivationEnabled: false; limit: number;
+  summary: {
+    total: number; pending: number; leased: number; expiredLeases: number;
+    deadLetter: number; processed: number; ambiguous: number;
+  };
+  records: {
+    outboxId: string; operationId: string;
+    outboxState: 'pending' | 'leased' | 'processed' | 'dead_letter';
+    operationState: 'queued' | 'processing' | 'succeeded' | 'failed' | 'ambiguous';
+    deliveryAttempts: number; createdAt: string; availableAt: string;
+    leaseExpiresAt: string | null; reasonCode: string | null;
+    simulationResult: 'not_sent' | 'mock_ack' | 'mock_nak' | 'unknown' | null;
+    resolvedAt: string | null;
+    attention: 'pending' | 'leased' | 'stale_lease' | 'manual_review' | 'processed';
+  }[];
+};
+
 type PartnerRole = 'partner_admin' | 'partner_viewer';
 type Principal = {
   customerId: string; email: string; displayName: string; platformAdmin: boolean;
@@ -93,6 +111,9 @@ export default function OperationsConsole() {
   const [loading, setLoading] = useState(true);
   const [principal, setPrincipal] = useState<Principal | null>(null);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
+  const [provisioningDiagnostics, setProvisioningDiagnostics] = useState<ProvisioningDiagnostics | null>(null);
+  const [provisioningLoading, setProvisioningLoading] = useState(false);
+  const [provisioningError, setProvisioningError] = useState('');
   const [selectedId, setSelectedId] = useState('');
   const [members, setMembers] = useState<Member[]>([]);
   const [loadingMembers, setLoadingMembers] = useState(false);
@@ -142,6 +163,27 @@ export default function OperationsConsole() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
+  const refreshProvisioningDiagnostics = useCallback(async () => {
+    setProvisioningLoading(true);
+    setProvisioningError('');
+    try {
+      const response = await fetch('/api/console/provisioning-diagnostics', {
+        cache: 'no-store',
+      });
+      const data = await response.json() as ProvisioningDiagnostics & { error?: string };
+      if (!response.ok) throw new Error(data.error || 'Sandbox diagnostics could not load.');
+      if (!data.testOnly || !data.readOnly || data.commercialActivationEnabled !== false) {
+        throw new Error('Unexpected provisioning diagnostics response.');
+      }
+      setProvisioningDiagnostics(data);
+    } catch (cause) {
+      setProvisioningDiagnostics(null);
+      setProvisioningError(cause instanceof Error ? cause.message : 'Sandbox diagnostics could not load.');
+    } finally {
+      setProvisioningLoading(false);
+    }
+  }, []);
+
   const refreshOrganizations = useCallback(async () => {
     const data = await getJson('/api/console/organizations');
     const next = data.organizations ?? [];
@@ -165,6 +207,15 @@ export default function OperationsConsole() {
     })();
     return () => { active = false; };
   }, [refreshOrganizations]);
+
+  useEffect(() => {
+    if (principal?.platformAdmin) {
+      void refreshProvisioningDiagnostics();
+    } else {
+      setProvisioningDiagnostics(null);
+      setProvisioningError('');
+    }
+  }, [principal?.platformAdmin, refreshProvisioningDiagnostics]);
 
   const selected = organizations.find((organization) => organization.id === selectedId) ?? null;
   const canViewMembers = selected?.role === 'platform_admin' || selected?.role === 'partner_admin';
@@ -543,6 +594,68 @@ export default function OperationsConsole() {
               <div><small>Wi-Fi connections</small><strong>0</strong><span>No connected RADIUS systems</span></div>
               <div><small>eSIM activations</small><strong>0</strong><span>No contracted provider connected</span></div>
             </div>
+            {principal.platformAdmin && (
+              <section className="console-panel console-provisioning-panel" aria-labelledby="sandbox-provision-title">
+                <div className="console-panel-title">
+                  <div>
+                    <span className="console-overline">Internal sandbox · read only</span>
+                    <h2 id="sandbox-provision-title">eSIM provisioning diagnostics</h2>
+                    <p>View queued, unresolved and simulated provision outcomes. This panel cannot retry, contact suppliers, collect payments or activate an eSIM.</p>
+                  </div>
+                  <button type="button" className="console-small-button"
+                    disabled={provisioningLoading}
+                    onClick={() => { void refreshProvisioningDiagnostics(); }}>
+                    <RefreshCcw size={14}/> {provisioningLoading ? 'Refreshing…' : 'Refresh'}
+                  </button>
+                </div>
+                {provisioningError && (
+                  <p className="console-provisioning-error" role="status">
+                    <CircleAlert size={16}/> {provisioningError}
+                  </p>
+                )}
+                {provisioningDiagnostics ? (
+                  <>
+                    <div className="console-provisioning-metrics" aria-label="Sandbox queue overview">
+                      <div><small>Total requests</small><strong>{provisioningDiagnostics.summary.total.toLocaleString('en-GH')}</strong></div>
+                      <div><small>Pending</small><strong>{provisioningDiagnostics.summary.pending.toLocaleString('en-GH')}</strong></div>
+                      <div><small>Active leases</small><strong>{provisioningDiagnostics.summary.leased.toLocaleString('en-GH')}</strong></div>
+                      <div className="attention"><small>Expired leases</small><strong>{provisioningDiagnostics.summary.expiredLeases.toLocaleString('en-GH')}</strong></div>
+                      <div className="attention"><small>Dead letters</small><strong>{provisioningDiagnostics.summary.deadLetter.toLocaleString('en-GH')}</strong></div>
+                      <div className="attention"><small>Ambiguous</small><strong>{provisioningDiagnostics.summary.ambiguous.toLocaleString('en-GH')}</strong></div>
+                    </div>
+                    <p className="console-pilot-note">This view includes the latest {provisioningDiagnostics.limit} queue items at most. An expired lease is never automatically retried. No simulated acknowledgement constitutes a real activation.</p>
+                    {provisioningDiagnostics.records.length > 0 ? (
+                      <div className="console-provisioning-list" role="list">
+                        {provisioningDiagnostics.records.map((record) => (
+                          <div className="console-provisioning-row" role="listitem" key={record.outboxId}>
+                            <div>
+                              <strong>Queue #{record.outboxId.slice(0, 8).toUpperCase()}</strong>
+                              <small>Recorded {new Date(record.createdAt).toLocaleString('en-GH', {
+                                year: 'numeric', month: 'short', day: '2-digit',
+                                hour: '2-digit', minute: '2-digit',
+                              })}</small>
+                              <small>Attempts: {record.deliveryAttempts} · Operation: {record.operationState.replaceAll('_', ' ')}</small>
+                              {record.reasonCode && <small>Diagnostic: {record.reasonCode.replaceAll('_', ' ')}</small>}
+                            </div>
+                            <span className={'console-provisioning-status ' + (
+                              ['manual_review','stale_lease'].includes(record.attention) ? 'attention' : ''
+                            )}>
+                              {record.attention.replaceAll('_', ' ')}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="console-empty">No sandbox eSIM provisioning requests have been recorded.</p>
+                    )}
+                  </>
+                ) : !provisioningError ? (
+                  <p className="console-empty" role="status">
+                    {provisioningLoading ? 'Loading read-only sandbox queue status…' : 'No diagnostic data is available.'}
+                  </p>
+                ) : null}
+              </section>
+            )}
             {view === 'create' && principal.platformAdmin ? (
               <section className="console-panel">
                 <div className="console-panel-title"><div><h2>Register an organization</h2><p>All organizations begin in pending review; creating one grants no operational privileges.</p></div>

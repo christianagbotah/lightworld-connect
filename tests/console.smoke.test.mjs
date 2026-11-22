@@ -50,6 +50,7 @@ test('console roles prevent self-escalation, cross-partner access and live activ
     const unauthed = await request('/api/console/self');
     assert.equal(unauthed.status, 401);
     assert.equal((await request('/api/console/organizations')).status, 401);
+    assert.equal((await request('/api/console/provisioning-diagnostics')).status, 401);
 
     const admin = await register('platform');
     const manager = await register('manager');
@@ -173,6 +174,112 @@ test('console roles prevent self-escalation, cross-partner access and live activ
     assert.equal(makeViewer.status, 200);
     assert.equal((await request('/api/console/self', { cookie: manager.cookie })).body.principal.platformAdmin, false);
     assert.equal((await request('/api/console/self', { cookie: manager.cookie })).body.principal.memberships.length, 1);
+
+    // Administrator-only, non-mutating observation of the disposable
+    // provisioning outbox. Partner managers and viewers must not see it.
+    const diagnosticPath = '/api/console/provisioning-diagnostics';
+    assert.equal((await request(diagnosticPath, { cookie: manager.cookie })).status, 403);
+    assert.equal((await request(diagnosticPath, { cookie: viewer.cookie })).status, 403);
+    assert.equal((await request(diagnosticPath, { cookie: outsider.cookie })).status, 403);
+    const initialDiagnostic = await request(diagnosticPath, { cookie: admin.cookie });
+    assert.equal(initialDiagnostic.status, 200, JSON.stringify(initialDiagnostic.body));
+    assert.equal(initialDiagnostic.body.testOnly, true);
+    assert.equal(initialDiagnostic.body.readOnly, true);
+    assert.equal(initialDiagnostic.body.commercialActivationEnabled, false);
+    assert.equal(initialDiagnostic.body.limit, 40);
+
+    // Disposable database fixtures only. Neither paid status nor mock ACK
+    // is evidence of real payment or eSIM activation.
+    const diagnosticSupplierId = randomUUID();
+    const diagnosticPlanId = randomUUID();
+    const diagnosticSuffix = randomUUID().replaceAll('-', '');
+    await pool.query(
+      `INSERT INTO suppliers(id,supplier_kind,display_name,status)
+       VALUES($1,'esim',$2,'sandbox')`,
+      [diagnosticSupplierId,'CI diagnostics '+diagnosticSuffix],
+    );
+    await pool.query(
+      `INSERT INTO plans(id,sku,name,channel,price_pesewas,validity_seconds,supplier_id)
+       VALUES ($1,$2,'Internal diagnostics fixture','esim',100,3600,$3)`,
+      [diagnosticPlanId,'diagnostic-'+diagnosticSuffix,diagnosticSupplierId],
+    );
+    const diagnosticOutboxes = [];
+    for (const suffixLabel of ['stale','review']) {
+      const orderId = randomUUID();
+      const operationId = randomUUID();
+      const outboxId = randomUUID();
+      await pool.query(
+        `INSERT INTO orders(id,customer_id,plan_id,idempotency_key,status,
+           price_snapshot_pesewas,total_pesewas)
+         VALUES ($1,$2,$3,$4,'paid',100,100)`,
+        [orderId,admin.id,diagnosticPlanId,'diag-'+suffixLabel+'-'+diagnosticSuffix],
+      );
+      await pool.query(
+        `INSERT INTO provider_operations(id,order_id,supplier_id,operation_kind,idempotency_key)
+         VALUES ($1,$2,$3,'provision',$4)`,
+        [operationId,orderId,diagnosticSupplierId,'diag-op-'+suffixLabel+'-'+diagnosticSuffix],
+      );
+      await pool.query(
+        `INSERT INTO outbox_messages(id,aggregate_type,aggregate_id,event_type,payload)
+         VALUES ($1,'provider_operation',$2,'esim.provision.requested','{}'::jsonb)`,
+        [outboxId,operationId],
+      );
+      diagnosticOutboxes.push({outboxId,operationId});
+    }
+    const staleLeaseToken = randomUUID();
+    await pool.query(
+      `UPDATE outbox_messages SET state='leased',lease_token=$2,
+        leased_until=now()-interval '60 seconds',delivery_attempts=1 WHERE id=$1`,
+      [diagnosticOutboxes[0].outboxId,staleLeaseToken],
+    );
+    const reviewLeaseToken = randomUUID();
+    await pool.query(
+      `UPDATE outbox_messages SET state='leased',lease_token=$2,
+        leased_until=now()+interval '90 seconds',delivery_attempts=1 WHERE id=$1`,
+      [diagnosticOutboxes[1].outboxId,reviewLeaseToken],
+    );
+    await pool.query(
+      `INSERT INTO sandbox_esim_resolution_events
+         (outbox_id,operation_id,lease_token,simulation_result,reason_code)
+       VALUES ($1,$2,$3,'mock_ack','CI_MOCK_ACK')`,
+      [diagnosticOutboxes[1].outboxId,diagnosticOutboxes[1].operationId,reviewLeaseToken],
+    );
+    await pool.query(
+      `UPDATE outbox_messages SET state='dead_letter',lease_token=NULL,
+         leased_until=NULL,last_error_code='CI_MOCK_ACK' WHERE id=$1`,
+      [diagnosticOutboxes[1].outboxId],
+    );
+    await pool.query(
+      `UPDATE provider_operations SET state='ambiguous' WHERE id=$1`,
+      [diagnosticOutboxes[1].operationId],
+    );
+
+    const diagnostic = await request(diagnosticPath, { cookie: admin.cookie });
+    assert.equal(diagnostic.status, 200, JSON.stringify(diagnostic.body));
+    assert.ok(diagnostic.body.summary.expiredLeases >= 1);
+    assert.ok(diagnostic.body.summary.deadLetter >= 1);
+    assert.ok(diagnostic.body.summary.ambiguous >= 1);
+    const staleRecord = diagnostic.body.records.find(
+      record => record.outboxId === diagnosticOutboxes[0].outboxId);
+    const reviewRecord = diagnostic.body.records.find(
+      record => record.outboxId === diagnosticOutboxes[1].outboxId);
+    assert.equal(staleRecord.attention,'stale_lease');
+    assert.equal(reviewRecord.attention,'manual_review');
+    assert.equal(reviewRecord.simulationResult,'mock_ack');
+    assert.equal(reviewRecord.reasonCode,'CI_MOCK_ACK');
+    const serializedDiagnostic = JSON.stringify(diagnostic.body);
+    assert.doesNotMatch(serializedDiagnostic,
+      /supplier_reference|encrypted_activation_data|lease_token|token_hash|activationCode|idempotencyKey|customerId|orderId/i);
+    // The endpoint deliberately exposes GET only: no dispatch or retry action.
+    const unsupportedMutation = await fetch(new URL(diagnosticPath,origin), {
+      method:'POST',
+      headers:{
+        Origin:origin, Cookie:admin.cookie, 'Content-Type':'application/json',
+      },
+      body:JSON.stringify({action:'retry',outboxId:reviewRecord.outboxId}),
+    });
+    assert.equal(unsupportedMutation.status,405);
+
 
     const managerOrganizations = await request('/api/console/organizations', { cookie: manager.cookie });
     assert.equal(managerOrganizations.status, 200);
