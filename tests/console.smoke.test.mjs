@@ -344,7 +344,7 @@ test('console roles prevent self-escalation, cross-partner access and live activ
     assert.equal(triaged.triageAction,'escalated');
     assert.equal(triaged.triageReason,'CI_UNCONFIRMED');
     assert.equal(triaged.triageVersion,2);
-    assert.match(triaged.triageRecordedAt,/^20\\d{2}-/);
+    assert.match(triaged.triageRecordedAt,/^20\d{2}-/);
 
     // The database independently refuses unauthorized actors and any
     // retroactive rewrite/deletion of prior investigation decisions.
