@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
+import { addCiPaymentStage } from './ci-esim-payment-evidence.fixture.mjs';
 import {
   enqueueOfflineEsimProvisioning as enqueue,
   leaseOfflineEsimProvisioning as lease,
@@ -77,6 +78,65 @@ test('CI-only sandbox eSIM queue is idempotent, serialized and never dispatches 
     await db.query('UPDATE orders SET quantity=1,total_pesewas=99 WHERE id=$1',[orderId]);
     await assert.rejects(enqueue(db,orderId,supplierId,key), /paid-order sandbox/);
     await db.query('UPDATE orders SET total_pesewas=100 WHERE id=$1',[orderId]);
+    // Structural "paid" is NOT evidence: refuse the application path,
+    // direct SQL outbox insertion, and partial/wrong synthetic evidence.
+    await assert.rejects(enqueue(db,orderId,supplierId,key),/paid-order sandbox/);
+    await db.query('SAVEPOINT no_payment_proof_bypass');
+    const unverifiedOperation=randomUUID();
+    await db.query(
+      "INSERT INTO provider_operations(id,order_id,supplier_id,operation_kind,idempotency_key) VALUES ($1,$2,$3,'provision',$4)",
+      [unverifiedOperation,orderId,supplierId,'lwc-ci-'+randomUUID().replaceAll('-','')],
+    );
+    await assert.rejects(db.query(
+      "INSERT INTO outbox_messages(aggregate_type,aggregate_id,event_type,payload) VALUES ('provider_operation',$1,'esim.provision.requested','{}'::jsonb)",
+      [unverifiedOperation],
+    ),error=>error.code==='23514');
+    await db.query('ROLLBACK TO SAVEPOINT no_payment_proof_bypass');
+
+    await db.query('SAVEPOINT evidence_amount_mismatch');
+    await assert.rejects(db.query(
+      `INSERT INTO ci_esim_payment_evidence
+       (order_id,evidence_kind,event_id,amount_pesewas,currency)
+       VALUES ($1,'ci_callback',$2,101,'GHS')`,
+      [orderId,randomUUID()],
+    ),error=>error.code==='23514');
+    await db.query('ROLLBACK TO SAVEPOINT evidence_amount_mismatch');
+
+    await addCiPaymentStage(db,orderId,'ci_callback');
+    await assert.rejects(enqueue(db,orderId,supplierId,key),/paid-order sandbox/);
+    await addCiPaymentStage(db,orderId,'ci_provider_lookup');
+    await assert.rejects(enqueue(db,orderId,supplierId,key),/paid-order sandbox/);
+    await addCiPaymentStage(db,orderId,'ci_statement_match');
+    assert.equal((await db.query(
+      'SELECT public.lwc_ci_esim_payment_evidence_complete($1) AS complete',
+      [orderId],
+    )).rows[0].complete,true);
+
+    // Evidence immutability applies BEFORE an outbox event exists.
+    await db.query('SAVEPOINT proof_snapshot_immutability');
+    await assert.rejects(db.query(
+      "UPDATE orders SET total_pesewas=101 WHERE id=$1",[orderId],
+    ),error=>error.code==='23514');
+    await db.query('ROLLBACK TO SAVEPOINT proof_snapshot_immutability');
+    await db.query('SAVEPOINT proof_mutation');
+    await assert.rejects(db.query(
+      "UPDATE ci_esim_payment_evidence SET amount_pesewas=101 WHERE order_id=$1",
+      [orderId],
+    ),error=>error.code==='55000');
+    await db.query('ROLLBACK TO SAVEPOINT proof_mutation');
+    await db.query('SAVEPOINT proof_delete');
+    await assert.rejects(db.query(
+      "DELETE FROM ci_esim_payment_evidence WHERE order_id=$1",[orderId],
+    ),error=>error.code==='55000');
+    await db.query('ROLLBACK TO SAVEPOINT proof_delete');
+    await db.query('SAVEPOINT proof_duplicate');
+    await assert.rejects(db.query(
+      `INSERT INTO ci_esim_payment_evidence
+       (order_id,evidence_kind,event_id,amount_pesewas,currency)
+       VALUES ($1,'ci_callback',$2,100,'GHS')`,[orderId,randomUUID()],
+    ),error=>error.code==='23505');
+    await db.query('ROLLBACK TO SAVEPOINT proof_duplicate');
+
     const first=await enqueue(db,orderId,supplierId,key);
     const again=await enqueue(db,orderId,supplierId,key);
     assert.deepEqual({

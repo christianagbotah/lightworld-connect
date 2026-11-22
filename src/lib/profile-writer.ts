@@ -77,7 +77,8 @@ export async function updateProfileThroughRestrictedWriter(
       'customer_devices','demo_customer_quotes','sandbox_payment_intents',
       'sandbox_payment_events','payment_events','provider_operations','wifi_sessions',
       'partner_settlements','outbox_messages','pilot_site_review_events',
-      'lab_wifi_accounting_events','lab_wifi_accounting_sessions']]);
+      'lab_wifi_accounting_events','lab_wifi_accounting_sessions',
+      'ci_esim_payment_evidence']]);
     const permitted = status.rows[0];
     const expected = process.env.LWC_PROFILE_WRITER_ROLE;
     if (!permitted || permitted.actual_role !== expected ||

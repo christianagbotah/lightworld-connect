@@ -78,6 +78,7 @@ export async function enqueueOfflineEsimProvisioning(
      JOIN public.suppliers s ON s.id=p.supplier_id
      WHERE o.id=$1 AND p.supplier_id=$2 AND o.status='paid'
        AND o.quantity=1 AND o.total_pesewas=o.price_snapshot_pesewas
+       AND public.lwc_ci_esim_payment_evidence_complete(o.id)
        AND p.channel='esim' AND s.supplier_kind='esim' AND s.status='sandbox'
      FOR SHARE OF o,p,s`,
     [orderId,supplierId],
@@ -169,6 +170,7 @@ export async function leaseOfflineEsimProvisioning(
         AND o.status='paid'
         AND o.quantity=1
         AND o.total_pesewas=o.price_snapshot_pesewas
+        AND public.lwc_ci_esim_payment_evidence_complete(o.id)
         AND p.channel='esim'
         AND p.supplier_id=po.supplier_id
         AND s.supplier_kind='esim'

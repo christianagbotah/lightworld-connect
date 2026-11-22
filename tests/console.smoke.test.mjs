@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID, generateKeyPairSync, sign as ed25519Sign } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import pg from 'pg';
+import { addAllCiPaymentStages } from './ci-esim-payment-evidence.fixture.mjs';
 import { totpAt } from '../src/lib/mfa-crypto.ts';
 
 const base = process.env.SMOKE_BASE_URL;
@@ -214,6 +215,7 @@ test('console roles prevent self-escalation, cross-partner access and live activ
          VALUES ($1,$2,$3,$4,'paid',100,100)`,
         [orderId,admin.id,diagnosticPlanId,'diag-'+suffixLabel+'-'+diagnosticSuffix],
       );
+      await addAllCiPaymentStages(pool,orderId);
       await pool.query(
         `INSERT INTO provider_operations(id,order_id,supplier_id,operation_kind,idempotency_key)
          VALUES ($1,$2,$3,'provision',$4)`,

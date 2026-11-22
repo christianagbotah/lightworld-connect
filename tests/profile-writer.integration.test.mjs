@@ -53,7 +53,8 @@ test('profile writer has only a scoped procedure, audits updates, and rejects re
         'customer_devices','demo_customer_quotes','sandbox_payment_intents',
         'sandbox_payment_events','payment_events','provider_operations','wifi_sessions',
         'partner_settlements','outbox_messages','pilot_site_review_events',
-        'lab_wifi_accounting_events','lab_wifi_accounting_sessions']],
+        'lab_wifi_accounting_events','lab_wifi_accounting_sessions',
+        'ci_esim_payment_evidence']],
     );
     assert.equal(role.rows[0].actual,process.env.LWC_PROFILE_WRITER_ROLE);
     assert.equal(role.rows[0].login,process.env.LWC_PROFILE_WRITER_ROLE);
@@ -67,6 +68,8 @@ test('profile writer has only a scoped procedure, audits updates, and rejects re
     assert.equal(role.rows[0].forbidden_dml_count,0);
     await assert.rejects(writer.query('SET ROLE lwc_ci'),e=>e.code==='42501');
     await assert.rejects(writer.query('SELECT email FROM customers'),e=>e.code==='42501');
+    await assert.rejects(writer.query('SELECT * FROM ci_esim_payment_evidence'),e=>e.code==='42501');
+    await assert.rejects(writer.query('INSERT INTO ci_esim_payment_evidence(order_id) VALUES ($1)',[customerId]),e=>e.code==='42501');
     await assert.rejects(writer.query('INSERT INTO audit_events(action,entity_type) VALUES ($1,$2)',
       ['forbidden','customer']),e=>e.code==='42501');
     await assert.rejects(writer.query('DELETE FROM lab_wifi_accounting_events'),e=>e.code==='42501');

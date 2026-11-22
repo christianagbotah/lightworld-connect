@@ -72,7 +72,8 @@ export async function withTenantReader<T>(
       'sites','gateways','partner_settlements',
       'customers','customer_devices','demo_customer_quotes','sandbox_payment_intents',
       'sandbox_payment_events','orders','entitlements','wifi_sessions','payment_events',
-      'provider_operations','customer_sessions','customer_credentials']]);
+      'provider_operations','customer_sessions','customer_credentials',
+      'ci_esim_payment_evidence']]);
     const current = permission.rows[0];
     if (!current || current.actual_role !== role ||
         (dedicatedLogin && current.login_role !== role) ||

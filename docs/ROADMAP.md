@@ -148,3 +148,6 @@
 
 - [x] Development: controlled platform-administrator-only queue investigation for expired leases and dead letters, with append-only structured triage actions, optimistic versioning, idempotency, immutable SQL audit and a mobile-friendly console review form. This cannot mark an eSIM activated, retry a supplier or resolve a commercial payment.
 - [ ] Real operations: implement certified provider status checks, evidence-backed reconciliation, appropriate dual control, alert routing and monitored incident ownership before allowing live retry or closure.
+
+- [x] Development: migration 0029 adds an immutable, CI-only three-stage simulated payment evidence gate (callback, independent provider lookup, settlement-match stage) that rejects database `paid` status alone at enqueue, SQL outbox insertion, queue leasing and mock resolution. Tests also reject partial, inconsistent, duplicated and mutated evidence; commercial activation remains disabled.
+- [ ] Production: contracted merchant callback authenticity and raw-body verification, provider transaction lookup independent of callback, settlement-statement reconciliation, authoritative order-item payment attribution, refund/chargeback state, separate least-privileged verification writer and independent compliance review. Synthetic evidence must never be treated as actual funds.

@@ -53,6 +53,20 @@ test('tenant reader authenticates as a separate login with no owner elevation or
     });
     await assert.rejects(client.query('SELECT encrypted_activation_data FROM entitlements'),
       (error)=>error.code==='42501', 'Tenant reader must never see eSIM activation data.');
+    const proofAccess = await client.query(
+      `SELECT
+        has_table_privilege(current_user,'public.ci_esim_payment_evidence','SELECT') AS can_read,
+        has_table_privilege(current_user,'public.ci_esim_payment_evidence','INSERT') AS can_insert,
+        has_function_privilege(current_user,
+          'public.lwc_ci_esim_payment_evidence_complete(uuid)','EXECUTE') AS can_check`,
+    );
+    assert.deepEqual(proofAccess.rows[0], {
+      can_read:false,can_insert:false,can_check:false,
+    });
+    await assert.rejects(
+      client.query('SELECT * FROM public.ci_esim_payment_evidence'),
+      error=>error.code==='42501',
+    );
     const fieldAccess=await client.query(
       `SELECT
         has_table_privilege(current_user,'public.gateway_field_check_events','SELECT') AS can_read,
