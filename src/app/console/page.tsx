@@ -9,6 +9,9 @@ import {
 } from 'lucide-react';
 import './console.css';
 
+type TriageAction = 'investigating' | 'escalated' | 'on_hold';
+type TriageReason = 'CI_STALE_LEASE' | 'CI_MOCK_OUTCOME' | 'CI_UNCONFIRMED' | 'CI_OPERATOR_FOLLOWUP';
+
 type ProvisioningDiagnostics = {
   testOnly: true; readOnly: true; commercialActivationEnabled: false; limit: number;
   summary: {
@@ -23,6 +26,8 @@ type ProvisioningDiagnostics = {
     leaseExpiresAt: string | null; reasonCode: string | null;
     simulationResult: 'not_sent' | 'mock_ack' | 'mock_nak' | 'unknown' | null;
     resolvedAt: string | null;
+    triageAction: TriageAction | null; triageReason: string | null;
+    triageVersion: number; triageRecordedAt: string | null;
     attention: 'pending' | 'leased' | 'stale_lease' | 'manual_review' | 'processed';
   }[];
 };
@@ -114,6 +119,11 @@ export default function OperationsConsole() {
   const [provisioningDiagnostics, setProvisioningDiagnostics] = useState<ProvisioningDiagnostics | null>(null);
   const [provisioningLoading, setProvisioningLoading] = useState(false);
   const [provisioningError, setProvisioningError] = useState('');
+  const [triageTarget, setTriageTarget] = useState<string | null>(null);
+  const [triageAction, setTriageAction] = useState<TriageAction>('investigating');
+  const [triageReason, setTriageReason] = useState<TriageReason>('CI_OPERATOR_FOLLOWUP');
+  const [triageRequestId, setTriageRequestId] = useState('');
+  const [triageBusy, setTriageBusy] = useState(false);
   const [selectedId, setSelectedId] = useState('');
   const [members, setMembers] = useState<Member[]>([]);
   const [loadingMembers, setLoadingMembers] = useState(false);
@@ -183,6 +193,51 @@ export default function OperationsConsole() {
       setProvisioningLoading(false);
     }
   }, []);
+
+  function beginSandboxReview(record: ProvisioningDiagnostics['records'][number]) {
+    setTriageTarget(record.outboxId);
+    setTriageAction('investigating');
+    setTriageReason(record.attention === 'stale_lease' ? 'CI_STALE_LEASE'
+      : record.simulationResult ? 'CI_MOCK_OUTCOME' : 'CI_OPERATOR_FOLLOWUP');
+    setTriageRequestId(window.crypto.randomUUID());
+    setError('');
+  }
+
+  async function submitSandboxReview(
+    event: FormEvent<HTMLFormElement>,
+    record: ProvisioningDiagnostics['records'][number],
+  ) {
+    event.preventDefault();
+    if (!principal?.platformAdmin || !principal.recentlyAuthenticated ||
+        triageTarget !== record.outboxId || !triageRequestId) return;
+    if (!window.confirm('Record this sandbox-only review? This will NOT contact a supplier, retry or activate service.')) return;
+    setTriageBusy(true);
+    setError('');
+    try {
+      const response = await fetch(
+        '/api/console/provisioning-diagnostics/' + encodeURIComponent(record.outboxId) + '/reviews',
+        {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: triageAction, reasonCode: triageReason,
+            requestId: triageRequestId, expectedVersion: record.triageVersion,
+          }),
+        },
+      );
+      const data = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(data.error || 'Could not record the sandbox review.');
+      await refreshProvisioningDiagnostics();
+      setTriageTarget(null);
+      setTriageRequestId('');
+      setNotice('Sandbox review recorded. No provider was contacted and no retry was scheduled.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to record the sandbox review.');
+    } finally {
+      setTriageBusy(false);
+    }
+  }
 
   const refreshOrganizations = useCallback(async () => {
     const data = await getJson('/api/console/organizations');
@@ -636,12 +691,50 @@ export default function OperationsConsole() {
                               })}</small>
                               <small>Attempts: {record.deliveryAttempts} · Operation: {record.operationState.replaceAll('_', ' ')}</small>
                               {record.reasonCode && <small>Diagnostic: {record.reasonCode.replaceAll('_', ' ')}</small>}
+                              {record.triageAction && <small>Latest review #{record.triageVersion}: {record.triageAction.replaceAll('_', ' ')} · {record.triageReason?.replaceAll('_', ' ')}</small>}
                             </div>
-                            <span className={'console-provisioning-status ' + (
-                              ['manual_review','stale_lease'].includes(record.attention) ? 'attention' : ''
-                            )}>
-                              {record.attention.replaceAll('_', ' ')}
-                            </span>
+                            <div className="console-provisioning-actions">
+                              <span className={'console-provisioning-status ' + (
+                                ['manual_review','stale_lease'].includes(record.attention) ? 'attention' : ''
+                              )}>{record.attention.replaceAll('_', ' ')}</span>
+                              {['manual_review', 'stale_lease'].includes(record.attention) && (
+                                <button className="console-small-button" type="button"
+                                  disabled={triageBusy || !principal.recentlyAuthenticated}
+                                  onClick={() => {
+                                    if (triageTarget === record.outboxId) setTriageTarget(null);
+                                    else beginSandboxReview(record);
+                                  }}>
+                                  {triageTarget === record.outboxId ? 'Cancel review' : 'Record review'}
+                                </button>
+                              )}
+                            </div>
+                            {triageTarget === record.outboxId && ['manual_review', 'stale_lease'].includes(record.attention) && (
+                              <form className="console-provisioning-review-form"
+                                onSubmit={(event) => { void submitSandboxReview(event,record); }}>
+                                <label>Review action
+                                  <select value={triageAction}
+                                    onChange={(event) => setTriageAction(event.target.value as TriageAction)}>
+                                    <option value="investigating">Investigating</option>
+                                    <option value="escalated">Escalated for manual reconciliation</option>
+                                    <option value="on_hold">On hold — no retry</option>
+                                  </select>
+                                </label>
+                                <label>Reason
+                                  <select value={triageReason}
+                                    onChange={(event) => setTriageReason(event.target.value as TriageReason)}>
+                                    <option value="CI_STALE_LEASE">CI expired lease</option>
+                                    <option value="CI_MOCK_OUTCOME">Simulated outcome</option>
+                                    <option value="CI_UNCONFIRMED">Unconfirmed outcome</option>
+                                    <option value="CI_OPERATOR_FOLLOWUP">Manual follow-up needed</option>
+                                  </select>
+                                </label>
+                                <small>Structured, append-only note. No free text, customer details, provider action or automatic retries.</small>
+                                <button className="console-action" type="submit"
+                                  disabled={triageBusy || !principal.recentlyAuthenticated}>
+                                  {triageBusy ? 'Recording…' : 'Record review only'}
+                                </button>
+                              </form>
+                            )}
                           </div>
                         ))}
                       </div>

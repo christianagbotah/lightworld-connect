@@ -224,7 +224,7 @@ test('console roles prevent self-escalation, cross-partner access and live activ
          VALUES ($1,'provider_operation',$2,'esim.provision.requested','{}'::jsonb)`,
         [outboxId,operationId],
       );
-      diagnosticOutboxes.push({outboxId,operationId});
+      diagnosticOutboxes.push({outboxId,operationId,orderId});
     }
     const staleLeaseToken = randomUUID();
     await pool.query(
@@ -280,6 +280,104 @@ test('console roles prevent self-escalation, cross-partner access and live activ
     });
     assert.equal(unsupportedMutation.status,405);
 
+    // Platform-admin-only, append-only human triage: no remote calls,
+    // no external status confirmation and no automatic retries.
+    const triagePath = diagnosticPath + '/' + staleRecord.outboxId + '/reviews';
+    const triagePayload = {
+      action:'investigating', reasonCode:'CI_STALE_LEASE',
+      expectedVersion:0, requestId:randomUUID(),
+    };
+    assert.equal((await request(triagePath,{
+      method:'POST',cookie:manager.cookie,data:triagePayload,
+    })).status,403);
+    assert.equal((await request(triagePath,{
+      method:'POST',cookie:viewer.cookie,data:triagePayload,
+    })).status,403);
+    assert.equal((await request(triagePath,{
+      method:'POST',cookie:admin.cookie,data:triagePayload,includeOrigin:false,
+    })).status,403);
+    const secretPayload = await request(triagePath,{
+      method:'POST',cookie:admin.cookie,
+      data:{...triagePayload,activationCode:'DO_NOT_SAVE'},
+    });
+    assert.equal(secretPayload.status,400);
+
+    const firstTriage = await request(triagePath,{
+      method:'POST',cookie:admin.cookie,data:triagePayload,
+    });
+    assert.equal(firstTriage.status,201,JSON.stringify(firstTriage.body));
+    assert.equal(firstTriage.body.review.version,1);
+    assert.equal(firstTriage.body.review.action,'investigating');
+    assert.equal(firstTriage.body.review.reasonCode,'CI_STALE_LEASE');
+    assert.equal(firstTriage.body.replayed,false);
+    assert.equal(firstTriage.body.externalProviderContacted,false);
+    assert.equal(firstTriage.body.retryScheduled,false);
+    assert.equal(firstTriage.body.entitlementIssued,false);
+    assert.equal(firstTriage.body.paymentCaptured,false);
+
+    const replayTriage = await request(triagePath,{
+      method:'POST',cookie:admin.cookie,data:triagePayload,
+    });
+    assert.equal(replayTriage.status,200);
+    assert.equal(replayTriage.body.replayed,true);
+    assert.equal(replayTriage.body.review.id,firstTriage.body.review.id);
+    assert.equal((await request(triagePath,{
+      method:'POST',cookie:admin.cookie,
+      data:{...triagePayload,action:'escalated'},
+    })).status,409);
+    assert.equal((await request(triagePath,{
+      method:'POST',cookie:admin.cookie,
+      data:{...triagePayload,requestId:randomUUID()},
+    })).status,409);
+
+    const secondTriage=await request(triagePath,{
+      method:'POST',cookie:admin.cookie,data:{
+        action:'escalated',reasonCode:'CI_UNCONFIRMED',
+        expectedVersion:1,requestId:randomUUID(),
+      },
+    });
+    assert.equal(secondTriage.status,201,JSON.stringify(secondTriage.body));
+    assert.equal(secondTriage.body.review.version,2);
+    const recentTriage=await request(diagnosticPath,{cookie:admin.cookie});
+    const triaged=recentTriage.body.records.find(
+      row=>row.outboxId===staleRecord.outboxId);
+    assert.equal(triaged.triageAction,'escalated');
+    assert.equal(triaged.triageReason,'CI_UNCONFIRMED');
+    assert.equal(triaged.triageVersion,2);
+    assert.match(triaged.triageRecordedAt,/^20\\d{2}-/);
+
+    // The database independently refuses unauthorized actors and any
+    // retroactive rewrite/deletion of prior investigation decisions.
+    await assert.rejects(pool.query(
+      `INSERT INTO sandbox_esim_triage_events
+        (outbox_id,actor_id,request_id,version,action,reason_code)
+       VALUES ($1,$2,$3,3,'on_hold','CI_OPERATOR_FOLLOWUP')`,
+      [staleRecord.outboxId,manager.id,randomUUID()],
+    ),error=>error.code==='23514');
+    await assert.rejects(pool.query(
+      "UPDATE sandbox_esim_triage_events SET action='on_hold' WHERE id=$1",
+      [firstTriage.body.review.id],
+    ),error=>error.code==='55000');
+    await assert.rejects(pool.query(
+      'DELETE FROM sandbox_esim_triage_events WHERE id=$1',
+      [firstTriage.body.review.id],
+    ),error=>error.code==='55000');
+    const triageReviewCount=await pool.query(
+      'SELECT count(*)::int AS count FROM sandbox_esim_triage_events WHERE outbox_id=$1',
+      [staleRecord.outboxId],
+    );
+    assert.equal(triageReviewCount.rows[0].count,2);
+    const queueUnchanged=await pool.query(
+      'SELECT state,delivery_attempts FROM outbox_messages WHERE id=$1',
+      [staleRecord.outboxId],
+    );
+    assert.equal(queueUnchanged.rows[0].state,'leased');
+    assert.equal(queueUnchanged.rows[0].delivery_attempts,1);
+    const noIssuedEntitlements=await pool.query(
+      'SELECT count(*)::int AS count FROM entitlements WHERE order_id=ANY($1::uuid[])',
+      [diagnosticOutboxes.map((row)=>row.orderId)],
+    );
+    assert.equal(noIssuedEntitlements.rows[0].count,0);
 
     const managerOrganizations = await request('/api/console/organizations', { cookie: manager.cookie });
     assert.equal(managerOrganizations.status, 200);

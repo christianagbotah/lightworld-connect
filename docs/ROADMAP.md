@@ -145,3 +145,6 @@
 
 - [x] Development: platform-administrator-only, MFA-protected read-only eSIM sandbox queue diagnostics and responsive console panel. Includes expired-lease and dead-letter counts, recent simulated resolution summaries, strict JSON-field allowlist, no dispatch/retry action and authorization/HTTP tests.
 - [ ] Operations before production: independently verified supplier statuses and payment evidence, least-privilege queue-reader identity, real provider attempt log, incident workflow with human-controlled reconciliation, sustained monitoring/alerting and an approved separate production console.
+
+- [x] Development: controlled platform-administrator-only queue investigation for expired leases and dead letters, with append-only structured triage actions, optimistic versioning, idempotency, immutable SQL audit and a mobile-friendly console review form. This cannot mark an eSIM activated, retry a supplier or resolve a commercial payment.
+- [ ] Real operations: implement certified provider status checks, evidence-backed reconciliation, appropriate dual control, alert routing and monitored incident ownership before allowing live retry or closure.

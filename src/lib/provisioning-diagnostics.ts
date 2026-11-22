@@ -27,6 +27,10 @@ export type SandboxProvisioningDiagnostic = {
   reasonCode: string | null;
   simulationResult: 'not_sent' | 'mock_ack' | 'mock_nak' | 'unknown' | null;
   resolvedAt: string | null;
+  triageAction: 'investigating' | 'escalated' | 'on_hold' | null;
+  triageReason: string | null;
+  triageVersion: number;
+  triageRecordedAt: string | null;
   attention: 'pending' | 'leased' | 'stale_lease' | 'manual_review' | 'processed';
 };
 
@@ -61,6 +65,10 @@ type DiagnosticRow = {
   last_error_code: string | null;
   simulation_result: SandboxProvisioningDiagnostic['simulationResult'];
   resolved_at: Date | null;
+  triage_action: SandboxProvisioningDiagnostic['triageAction'];
+  triage_reason: string | null;
+  triage_version: number;
+  triage_recorded_at: Date | null;
   expired_lease: boolean;
 };
 
@@ -110,10 +118,18 @@ export async function listSandboxProvisioningDiagnostics(
         po.state AS operation_state, m.delivery_attempts, m.created_at,
         m.available_at, m.leased_until, m.last_error_code,
         r.simulation_result, r.recorded_at AS resolved_at,
+        t.action AS triage_action,t.reason_code AS triage_reason,
+        COALESCE(t.version,0)::int AS triage_version,
+        t.created_at AS triage_recorded_at,
         (m.state='leased' AND m.leased_until <= now()) AS expired_lease
        FROM public.outbox_messages m
        JOIN public.provider_operations po ON po.id=m.aggregate_id
        LEFT JOIN public.sandbox_esim_resolution_events r ON r.outbox_id=m.id
+       LEFT JOIN LATERAL (
+         SELECT action,reason_code,version,created_at
+         FROM public.sandbox_esim_triage_events
+         WHERE outbox_id=m.id ORDER BY version DESC LIMIT 1
+       ) t ON true
        WHERE ${where}
        ORDER BY m.created_at DESC,m.id DESC
        LIMIT 40`,
@@ -147,6 +163,10 @@ export async function listSandboxProvisioningDiagnostics(
         reasonCode: row.last_error_code,
         simulationResult: row.simulation_result,
         resolvedAt: row.resolved_at?.toISOString() ?? null,
+        triageAction: row.triage_action,
+        triageReason: row.triage_reason,
+        triageVersion: row.triage_version,
+        triageRecordedAt: row.triage_recorded_at?.toISOString() ?? null,
         attention: row.expired_lease ? 'stale_lease'
           : row.outbox_state === 'dead_letter' ? 'manual_review'
             : row.outbox_state === 'leased' ? 'leased'

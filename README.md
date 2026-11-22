@@ -362,3 +362,5 @@ All results have `productionSafe=false`, `trustedNas=false`, `sessionAuthorized=
 To inspect all five sample outcomes, run `node scripts/run-offline-quota-rehearsal.mjs`. This demonstration uses only public, synthetic constants; it never opens UDP/TCP sockets, calls a live gateway, writes SQL, or touches the customer payments/entitlement system.
 
 **Real quota enforcement remains blocked** on a deployed/tested MikroTik + FreeRADIUS setup with independent registered NAS identity, trusted transport, authoritative customer-session and quota binding, server-side deduplication, actual CoA/Disconnect ACK/NAK/timeout handling, and post-disconnect accounting confirmation. A checksum-valid lab ACK or self-reported serial is not evidence of real device termination.
+
+- `/api/console/provisioning-diagnostics/[outboxId]/reviews` — administrator-only, same-origin, recent-login, structured sandbox triage actions (investigating/escalated/on hold) with append-only versioned audit evidence. **Never retries, activates, bills or contacts suppliers.**
