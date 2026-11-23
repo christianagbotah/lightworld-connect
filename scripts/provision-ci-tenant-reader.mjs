@@ -33,6 +33,10 @@ if (!validPassword || process.env.LWC_ALLOW_CI_TENANT_ROLE !== 'yes'
     await db.query(
       'GRANT SELECT (id,order_id,customer_id,channel,status,allocated_bytes,used_bytes,starts_at,expires_at,created_at) ON TABLE public.entitlements TO ' + role,
     );
+    // Only order-display columns; payment references, idempotency keys,
+    // supplier links, global plan pricing and full-row SELECT are forbidden.
+    await db.query('GRANT SELECT (id,customer_id,plan_id,status,quantity,total_pesewas,currency,created_at,paid_at,fulfilled_at) ON TABLE public.orders TO ' + role);
+    await db.query('GRANT SELECT (id,name,channel) ON TABLE public.plans TO ' + role);
     await db.query('GRANT EXECUTE ON FUNCTION public.lwc_authenticated_customer() TO ' + role);
     await db.query('GRANT EXECUTE ON FUNCTION public.lwc_authenticated_test_reversal_time(uuid) TO ' + role);
     // CI's disposable database superuser can SET ROLE; production must grant a

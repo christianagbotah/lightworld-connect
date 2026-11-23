@@ -40,6 +40,20 @@ test('tenant reader authenticates as a separate login with no owner elevation or
       quotes:true,memberships:true,sessions:false,credentials:false,
       order_update:false,session_lookup:true,
     });
+    const orderAccess = await client.query(
+      `SELECT
+        has_column_privilege(current_user,'public.orders','id','SELECT') AS order_id,
+        has_column_privilege(current_user,'public.orders','total_pesewas','SELECT') AS order_amount,
+        has_column_privilege(current_user,'public.orders','payment_reference','SELECT') AS payment_ref,
+        has_column_privilege(current_user,'public.orders','idempotency_key','SELECT') AS idempotency,
+        has_column_privilege(current_user,'public.plans','name','SELECT') AS plan_name,
+        has_column_privilege(current_user,'public.plans','supplier_id','SELECT') AS supplier_ref,
+        has_column_privilege(current_user,'public.plans','price_pesewas','SELECT') AS catalog_price`,
+    );
+    assert.deepEqual(orderAccess.rows[0],{
+      order_id:true,order_amount:true,payment_ref:false,idempotency:false,
+      plan_name:true,supplier_ref:false,catalog_price:false,
+    });
     const entitlementAccess = await client.query(
       `SELECT
         has_column_privilege(current_user,'public.entitlements','id','SELECT') AS can_read_id,

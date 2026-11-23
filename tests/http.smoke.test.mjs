@@ -96,6 +96,26 @@ test('customer HTTP journey: origin protection, persistence, session lifecycle',
     assert.ok(!JSON.stringify(own.body).includes('activationCode'));
   });
 
+  await t.test('order history is customer-authenticated, strictly read-only and not payment proof', async () => {
+    const anonymous = await call('/api/account/orders');
+    assert.equal(anonymous.status, 401);
+    const signedIn = await call('/api/account/orders',{cookie:initialCookie});
+    assert.equal(signedIn.status,200,JSON.stringify(signedIn.body));
+    assert.deepEqual(signedIn.body,{
+      orders:[],readOnly:true,merchantEvidenceVerified:false,
+      liveProvisioningAvailable:false,
+    });
+    assert.doesNotMatch(JSON.stringify(signedIn.body),
+      /paymentReference|idempotencyKey|supplierReference|activationCode|paidAt/);
+    const unsupported = await fetch(new URL('/api/account/orders',origin),{
+      method:'POST',
+      headers:{ Origin:origin, Cookie:initialCookie,
+        'Content-Type':'application/json' },
+      body:JSON.stringify({action:'mark_paid'}),
+    });
+    assert.equal(unsupported.status,405);
+  });
+
   await t.test('profile mutation rejects missing Origin', async () => {
     const result = await call('/api/account', {
       method: 'PATCH', cookie: initialCookie,
@@ -125,6 +145,8 @@ test('customer HTTP journey: origin protection, persistence, session lifecycle',
     assert.equal(denied.status, 401);
     const planHistory = await call('/api/account/entitlements', { cookie: initialCookie });
     assert.equal(planHistory.status, 401);
+    const orderHistory = await call('/api/account/orders', { cookie: initialCookie });
+    assert.equal(orderHistory.status, 401);
   });
 
   await t.test('invalid password is rejected', async () => {

@@ -8,6 +8,31 @@ import {
 } from 'lucide-react';
 import './account.css';
 
+type CustomerOrderRecord = {
+  id: string; planName: string; channel: 'esim' | 'wifi';
+  status: 'awaiting_payment' | 'paid' | 'provisioning' | 'fulfilled'
+    | 'cancelled' | 'failed' | 'refunded';
+  quantity: number; totalPesewas: string; currency: 'GHS';
+  createdAt: string; markedPaidAt: string | null; recordedFulfilledAt: string | null;
+  paymentIndependentlyVerified: false; liveActivationConfirmed: false;
+};
+
+function formatPesewas(raw: string): string {
+  const value = BigInt(raw);
+  return '₵' + (value / 100n).toLocaleString('en-GH') +
+    '.' + (value % 100n).toString().padStart(2,'0');
+}
+
+const orderStatusLabels: Record<CustomerOrderRecord['status'],string> = {
+  awaiting_payment:'Awaiting payment verification',
+  paid:'Marked paid — not independently verified',
+  provisioning:'Provisioning recorded — activation unconfirmed',
+  fulfilled:'Fulfilment recorded — activation unconfirmed',
+  cancelled:'Cancelled',
+  failed:'Failed',
+  refunded:'Marked refunded — external refund unconfirmed',
+};
+
 type CustomerEntitlement = {
   id: string; orderId: string; channel: 'wifi' | 'esim';
   status: 'pending' | 'active' | 'exhausted' | 'expired' | 'revoked' | 'failed';
@@ -62,6 +87,8 @@ export default function AccountPage() {
   const [quotes, setQuotes] = useState<DemoQuote[]>([]);
   const [entitlements, setEntitlements] = useState<CustomerEntitlement[]>([]);
   const [entitlementsAvailable, setEntitlementsAvailable] = useState(false);
+  const [orders, setOrders] = useState<CustomerOrderRecord[]>([]);
+  const [ordersAvailable, setOrdersAvailable] = useState(false);
   const [sandboxCheckouts, setSandboxCheckouts] = useState<SandboxCheckout[]>([]);
   const [sandboxEnabled, setSandboxEnabled] = useState(false);
   const [sandboxSaving, setSandboxSaving] = useState<string | null>(null);
@@ -100,6 +127,8 @@ export default function AccountPage() {
         setQuotes([]);
         setEntitlements([]);
         setEntitlementsAvailable(false);
+        setOrders([]);
+        setOrdersAvailable(false);
         setSessions([]);
         setSandboxCheckouts([]);
         return;
@@ -112,6 +141,8 @@ export default function AccountPage() {
         setQuotes([]);
         setEntitlements([]);
         setEntitlementsAvailable(false);
+        setOrders([]);
+        setOrdersAvailable(false);
         setSandboxCheckouts([]);
         try {
           const statusResponse = await fetch('/api/auth/mfa/status', { cache: 'no-store' });
@@ -146,6 +177,23 @@ export default function AccountPage() {
           }
         } catch {
           setEntitlementsAvailable(false);
+        }
+        try {
+          const orderResponse=await fetch('/api/account/orders',{cache:'no-store'});
+          setOrdersAvailable(orderResponse.ok);
+          if(orderResponse.ok) {
+            const orderData=await orderResponse.json() as {
+              orders?:CustomerOrderRecord[];
+              readOnly:boolean;
+              merchantEvidenceVerified:boolean;
+            };
+            if(orderData.readOnly!==true || orderData.merchantEvidenceVerified!==false) {
+              throw new Error('Unexpected order verification status.');
+            }
+            setOrders(Array.isArray(orderData.orders)?orderData.orders:[]);
+          }
+        } catch {
+          setOrdersAvailable(false);
         }
         try {
           const quoteResponse = await fetch('/api/account/quotes', { cache: 'no-store' });
@@ -232,6 +280,8 @@ export default function AccountPage() {
       setQuotes([]);
       setEntitlements([]);
       setEntitlementsAvailable(false);
+      setOrders([]);
+      setOrdersAvailable(false);
       setSessions([]);
       setProfileName(data.account.displayName);
       setPassword('');
@@ -288,6 +338,8 @@ export default function AccountPage() {
       setQuotes([]);
       setEntitlements([]);
       setEntitlementsAvailable(false);
+      setOrders([]);
+      setOrdersAvailable(false);
       setMode('login');
       setMessage('Password changed. All old sessions are invalid. Sign in with your new password.');
     } catch (cause) {
@@ -372,6 +424,8 @@ export default function AccountPage() {
         setQuotes([]);
         setEntitlements([]);
         setEntitlementsAvailable(false);
+        setOrders([]);
+        setOrdersAvailable(false);
         setMode('login');
         setMessage('Sessions revoked. Sign in again to continue.');
       } else {
@@ -455,6 +509,8 @@ export default function AccountPage() {
       setQuotes([]);
       setEntitlements([]);
       setEntitlementsAvailable(false);
+      setOrders([]);
+      setOrdersAvailable(false);
       setMode('login');
       setMessage('Password updated. All sessions have been signed out. Please sign in again.');
     } catch (cause) {
@@ -490,6 +546,8 @@ export default function AccountPage() {
       setQuotes([]);
       setEntitlements([]);
       setEntitlementsAvailable(false);
+      setOrders([]);
+      setOrdersAvailable(false);
       setMfaSetup(null);
       setMfaRecoveryCodes([]);
       setSecondFactor('');
@@ -706,6 +764,44 @@ export default function AccountPage() {
                   </div>
                 ) : (
                   <p className="account-muted">No connectivity plans have been issued to this account. Saved demo quotes are not active plans.</p>
+                )}
+                <div className="account-divider"/>
+                <h3 className="account-subheading"><Signal size={17}/> Your order records</h3>
+                <p className="account-panel-lead">
+                  Read-only order history. A recorded payment or fulfilment status does not prove
+                  independent merchant settlement or an activated eSIM or Wi-Fi service.
+                </p>
+                {!ordersAvailable ? (
+                  <p className="account-muted" role="status">
+                    Secure order history is not configured or is temporarily unavailable.
+                  </p>
+                ) : orders.length ? (
+                  <div className="account-quote-list">
+                    {orders.map((order) => (
+                      <div className="account-quote-item" key={order.id}>
+                        <div>
+                          <strong>{order.planName} × {order.quantity}</strong>
+                          <small>{order.channel === 'wifi' ? 'Wi-Fi' : 'eSIM'} ·
+                            {' '}Order #{order.id.slice(0,8).toUpperCase()}
+                          </small>
+                          <small>{orderStatusLabels[order.status]}</small>
+                          <small>Recorded {new Date(order.createdAt).toLocaleDateString('en-GH',{
+                            year:'numeric',month:'short',day:'numeric',
+                          })}</small>
+                        </div>
+                        <div className="account-quote-value">
+                          <strong>{formatPesewas(order.totalPesewas)}</strong>
+                          <small>Ghana cedis · read only</small>
+                          <small>Activation not verified</small>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="account-muted">
+                    No order records are associated with this account.
+                    Saved demo quotes and test checkouts are listed separately below.
+                  </p>
                 )}
                 <div className="account-divider"/>
                 <h3 className="account-subheading">Saved demo quotes</h3>

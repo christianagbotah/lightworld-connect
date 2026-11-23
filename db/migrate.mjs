@@ -44,6 +44,7 @@ const migrations = [
   ['0027_sandbox_provision_resolution', 'db/migrations/0027_sandbox_provision_resolution.sql'],
   ['0028_esim_triage_history', 'db/migrations/0028_esim_triage_history.sql'],
   ['0029_ci_esim_payment_evidence', 'db/migrations/0029_ci_esim_payment_evidence.sql'],
+  ['0030_order_history_plan_scope', 'db/migrations/0030_order_history_plan_scope.sql'],
 ];
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 1, connectionTimeoutMillis: 5000 });
 const client = await pool.connect();
