@@ -253,7 +253,6 @@ export default function AccountPage() {
         setQuotes([]);
         setEntitlements([]);
         setEntitlementsAvailable(false);
-        orderPageRequest.current?.abort();
         setOrders([]);
         setOrdersNextCursor(null);
         setOrdersMoreError('');
@@ -270,7 +269,6 @@ export default function AccountPage() {
         setQuotes([]);
         setEntitlements([]);
         setEntitlementsAvailable(false);
-        orderPageRequest.current?.abort();
         setOrders([]);
         setOrdersNextCursor(null);
         setOrdersMoreError('');
