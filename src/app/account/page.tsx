@@ -104,6 +104,10 @@ export default function AccountPage() {
   const [entitlementsAvailable, setEntitlementsAvailable] = useState(false);
   const [orders, setOrders] = useState<CustomerOrderRecord[]>([]);
   const [ordersAvailable, setOrdersAvailable] = useState(false);
+  const [ordersNextCursor, setOrdersNextCursor] = useState<string | null>(null);
+  const [ordersLoadingMore, setOrdersLoadingMore] = useState(false);
+  const [ordersMoreError, setOrdersMoreError] = useState('');
+  const orderPageRequest = useRef<AbortController | null>(null);
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [orderDetails, setOrderDetails] = useState<CustomerOrderDetails | null>(null);
   const [orderDetailsBusy, setOrderDetailsBusy] = useState(false);
@@ -177,7 +181,61 @@ export default function AccountPage() {
     }
   }
 
+  async function loadOlderOrders() {
+    if (!ordersNextCursor || ordersLoadingMore || orderPageRequest.current) return;
+    const cursor=ordersNextCursor;
+    const controller=new AbortController();
+    orderPageRequest.current=controller;
+    setOrdersLoadingMore(true);
+    setOrdersMoreError('');
+    try {
+      const response=await fetch(
+        '/api/account/orders?cursor='+encodeURIComponent(cursor),
+        {cache:'no-store',signal:controller.signal},
+      );
+      const data=await response.json() as {
+        orders?:CustomerOrderRecord[];
+        nextCursor?:string|null;
+        readOnly?:boolean;
+        merchantEvidenceVerified?:boolean;
+        liveProvisioningAvailable?:boolean;
+        error?:string;
+      };
+      if(!response.ok)throw new Error(data.error||'Older order records are unavailable.');
+      if(data.readOnly!==true || data.merchantEvidenceVerified!==false ||
+        data.liveProvisioningAvailable!==false ||
+        !Array.isArray(data.orders) || data.orders.length===0 ||
+        data.orders.length>20 ||
+        !(data.nextCursor===null||typeof data.nextCursor==='string') ||
+        data.nextCursor===cursor) {
+        throw new Error('Unexpected secure order history response.');
+      }
+      if(controller.signal.aborted)return;
+      setOrders(existing=>{
+        const known=new Set(existing.map(order=>order.id));
+        const additional=data.orders!.filter(order=>!known.has(order.id));
+        return [...existing,...additional];
+      });
+      setOrdersNextCursor(data.nextCursor??null);
+    } catch(cause) {
+      if(!controller.signal.aborted) {
+        setOrdersMoreError(cause instanceof Error
+          ? cause.message : 'Older order records are temporarily unavailable.');
+      }
+    } finally {
+      if(orderPageRequest.current===controller) {
+        orderPageRequest.current=null;
+        setOrdersLoadingMore(false);
+      }
+    }
+  }
+
   const reload = useCallback(async () => {
+    orderPageRequest.current?.abort();
+    orderPageRequest.current=null;
+    setOrdersNextCursor(null);
+    setOrdersMoreError('');
+    setOrdersLoadingMore(false);
     orderDetailRequest.current?.abort();
     orderDetailRequest.current = null;
     setSelectedOrderId(null);
@@ -195,7 +253,10 @@ export default function AccountPage() {
         setQuotes([]);
         setEntitlements([]);
         setEntitlementsAvailable(false);
+        orderPageRequest.current?.abort();
         setOrders([]);
+        setOrdersNextCursor(null);
+        setOrdersMoreError('');
         setOrdersAvailable(false);
         setSessions([]);
         setSandboxCheckouts([]);
@@ -209,7 +270,10 @@ export default function AccountPage() {
         setQuotes([]);
         setEntitlements([]);
         setEntitlementsAvailable(false);
+        orderPageRequest.current?.abort();
         setOrders([]);
+        setOrdersNextCursor(null);
+        setOrdersMoreError('');
         setOrdersAvailable(false);
         setSandboxCheckouts([]);
         try {
@@ -252,13 +316,20 @@ export default function AccountPage() {
           if(orderResponse.ok) {
             const orderData=await orderResponse.json() as {
               orders?:CustomerOrderRecord[];
+              nextCursor?:string|null;
               readOnly:boolean;
               merchantEvidenceVerified:boolean;
+              liveProvisioningAvailable:boolean;
             };
-            if(orderData.readOnly!==true || orderData.merchantEvidenceVerified!==false) {
-              throw new Error('Unexpected order verification status.');
+            if(orderData.readOnly!==true ||
+               orderData.merchantEvidenceVerified!==false ||
+               orderData.liveProvisioningAvailable!==false ||
+               !Array.isArray(orderData.orders) ||
+               !(orderData.nextCursor===null || typeof orderData.nextCursor==='string')) {
+              throw new Error('Unexpected order history response.');
             }
-            setOrders(Array.isArray(orderData.orders)?orderData.orders:[]);
+            setOrders(orderData.orders);
+            setOrdersNextCursor(orderData.nextCursor??null);
           }
         } catch {
           setOrdersAvailable(false);
@@ -281,6 +352,11 @@ export default function AccountPage() {
   }, []);
 
   useEffect(() => { void reload(); }, [reload]);
+
+  useEffect(() => () => {
+    orderPageRequest.current?.abort();
+    orderDetailRequest.current?.abort();
+  }, []);
 
   useEffect(() => {
     const match = /^#(verify|reset)=([A-Za-z0-9_-]{43})$/.exec(window.location.hash);
@@ -348,7 +424,10 @@ export default function AccountPage() {
       setQuotes([]);
       setEntitlements([]);
       setEntitlementsAvailable(false);
+      orderPageRequest.current?.abort();
       setOrders([]);
+      setOrdersNextCursor(null);
+      setOrdersMoreError('');
       setOrdersAvailable(false);
       setSessions([]);
       setProfileName(data.account.displayName);
@@ -406,7 +485,10 @@ export default function AccountPage() {
       setQuotes([]);
       setEntitlements([]);
       setEntitlementsAvailable(false);
+      orderPageRequest.current?.abort();
       setOrders([]);
+      setOrdersNextCursor(null);
+      setOrdersMoreError('');
       setOrdersAvailable(false);
       setMode('login');
       setMessage('Password changed. All old sessions are invalid. Sign in with your new password.');
@@ -492,7 +574,10 @@ export default function AccountPage() {
         setQuotes([]);
         setEntitlements([]);
         setEntitlementsAvailable(false);
+        orderPageRequest.current?.abort();
         setOrders([]);
+        setOrdersNextCursor(null);
+        setOrdersMoreError('');
         setOrdersAvailable(false);
         setMode('login');
         setMessage('Sessions revoked. Sign in again to continue.');
@@ -577,7 +662,10 @@ export default function AccountPage() {
       setQuotes([]);
       setEntitlements([]);
       setEntitlementsAvailable(false);
+      orderPageRequest.current?.abort();
       setOrders([]);
+      setOrdersNextCursor(null);
+      setOrdersMoreError('');
       setOrdersAvailable(false);
       setMode('login');
       setMessage('Password updated. All sessions have been signed out. Please sign in again.');
@@ -614,7 +702,10 @@ export default function AccountPage() {
       setQuotes([]);
       setEntitlements([]);
       setEntitlementsAvailable(false);
+      orderPageRequest.current?.abort();
       setOrders([]);
+      setOrdersNextCursor(null);
+      setOrdersMoreError('');
       setOrdersAvailable(false);
       setMfaSetup(null);
       setMfaRecoveryCodes([]);
@@ -907,6 +998,21 @@ export default function AccountPage() {
                         )}
                       </article>
                     ))}
+                    <p className="account-order-page-caption" aria-live="polite">
+                      Showing {orders.length.toLocaleString('en-GH')} recorded order{orders.length === 1 ? '' : 's'}.
+                    </p>
+                    {ordersMoreError && <p className="account-order-page-error" role="alert">
+                      {ordersMoreError}
+                    </p>}
+                    {ordersNextCursor && (
+                      <button type="button"
+                        className="account-inline-action account-order-load-more"
+                        disabled={ordersLoadingMore}
+                        onClick={() => { void loadOlderOrders(); }}>
+                        {ordersLoadingMore ? <Loader2 size={15} className="animate-spin"/> : null}
+                        {ordersLoadingMore ? 'Loading older orders…' : 'Load older orders'}
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <p className="account-muted">

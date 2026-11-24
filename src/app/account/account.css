@@ -111,3 +111,20 @@
   .account-order-block .account-quote-item { flex-wrap:wrap; }
   .account-order-block .account-quote-value { text-align:left; }
 }
+
+/* Session-bound customer order paging; one full-width action on mobile. */
+.account-order-load-more {
+  width:100%; min-height:44px; margin:5px 0 0;
+  justify-content:center; font-weight:650; font-size:12px;
+  background:#153e4a; color:#b1fff0; border-color:#4a9299;
+}
+.account-order-load-more:disabled { cursor:wait; opacity:.7; }
+.account-order-page-caption {
+  margin:4px 2px 0; font-size:11px; color:#9ebcca;
+  text-align:center; font-variant-numeric:tabular-nums;
+}
+.account-order-page-error {
+  font-size:12px; line-height:1.6; color:#ffd5da;
+  margin:5px 0; padding:10px; border:1px solid #875669;
+  border-radius:9px; background:#422634;
+}

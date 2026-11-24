@@ -102,11 +102,18 @@ test('customer HTTP journey: origin protection, persistence, session lifecycle',
     const signedIn = await call('/api/account/orders',{cookie:initialCookie});
     assert.equal(signedIn.status,200,JSON.stringify(signedIn.body));
     assert.deepEqual(signedIn.body,{
-      orders:[],readOnly:true,merchantEvidenceVerified:false,
+      orders:[],nextCursor:null,readOnly:true,merchantEvidenceVerified:false,
       liveProvisioningAvailable:false,
     });
     assert.doesNotMatch(JSON.stringify(signedIn.body),
       /paymentReference|idempotencyKey|supplierReference|activationCode|paidAt/);
+    for(const query of ['?cursor=forged','?cursor=','?cursor=a&cursor=b','?limit=9999']) {
+      const denied=await call('/api/account/orders'+query,{cookie:initialCookie});
+      assert.equal(denied.status,400,query);
+      assert.deepEqual(denied.body,{error:'Invalid order history cursor.'});
+    }
+    const anonymousCursor=await call('/api/account/orders?cursor=forged');
+    assert.equal(anonymousCursor.status,401);
     const unsupported = await fetch(new URL('/api/account/orders',origin),{
       method:'POST',
       headers:{ Origin:origin, Cookie:initialCookie,

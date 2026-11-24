@@ -326,3 +326,25 @@ The parameterized `GET /api/account/orders/[orderId]` requires an authenticated 
 ## Merchant reconciliation boundary — read-only comparison, no merchant trust (development)
 
 The new `merchant-evidence-review.ts` uses exact string-encoded 64-bit minor-unit amounts and strict UTC timestamps, binds callback, independently supplied lookup and settlement values to the same order/provider/transaction and requires `gross=net+fee`. It rejects insufficient, mismatched, stale, reversed or invalid records. **Input objects are not authenticated evidence**: the module cannot verify callback signatures, API transport, statement provenance or merchant settlement. The strongest result is a diagnostic `candidate_match` which always returns four false authorization flags. `merchant-provider-contract.ts` defines but does not implement the authenticated source adapters. There are no new payment routes, credentials, databases, SQL grants or status-change capabilities. See `docs/MERCHANT_PAYMENT_VERIFICATION.md` for production acceptance criteria.
+
+## Customer order history keyset cursors
+
+`GET /api/account/orders` returns at most 20 records and a `nextCursor`
+only when an older page exists. The opaque cursor is HMAC-protected using
+the **server-held session token hash** and a versioned/customer-specific
+domain separator, so it cannot be replayed across accounts or login sessions.
+The PostgreSQL restricted reader still independently checks that the session
+is active, non-revoked, non-superuser, bound to the customer and protected by
+table RLS; a cursor is not a credential.
+
+The cursor carries only the most recent page's oldest `created_at`
+timestamp and UUID (the original PostgreSQL six-digit microsecond precision,
+not the truncated JavaScript display Date). Malformed, duplicate or unknown
+query parameters, tampering and cross-session cursors fail with a generic
+400 after authentication; anonymous requests return 401. An indexed,
+read-only keyset query enforces strict customer ownership and bounded
+21-row database reads for a 20-order page. No payment reference, encrypted
+eSIM activation, supplier reference or account secret is selected or returned.
+Both status indicators remain permanently false for independent merchant
+verification and live provisioning. This is development-stage local history,
+not an external transaction statement.

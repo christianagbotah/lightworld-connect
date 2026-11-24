@@ -164,3 +164,6 @@
 - [x] GitHub-first candidate versioning: strict semver RC tags, full CI gate, verified development-only archive/checksum/manifest, GitHub prerelease publication, and zero automatic VPS deployments.
 - [x] Single Lightworld Connect VPS checkout policy and narrowly restricted dry-run-first cleanup for Git-ignored `.next`, `node_modules`, TypeScript build cache only; preserve secrets, source, databases, other apps and backups.
 - [ ] Independently certified **stable** release and gated single-directory production deployment after merchant, eSIM supplier, Wi-Fi hardware, legal, security and rollback acceptance.
+
+- [x] Development: session-bound, tamper-evident customer order-history keyset pagination (20 per page), no historical hard cutoff; deterministic PostgreSQL microsecond timestamp plus UUID tiebreaker, matching composite index, restricted RLS reader, no payment secrets, mobile load-older action and isolated tenant tests.
+- [ ] Production: independently verified merchant settlement and real eSIM/Wi-Fi connectivity; paginated **local** order status still is not a receipt, authorization or supplier activation proof.

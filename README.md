@@ -377,3 +377,15 @@ directory is `/home/lightworld/webapps/lightworld-connect`. Candidate tags
 (`v0.1.0-rc.N`) run all checks and publish **prerelease-only** demo bundles
 after both CI jobs pass; no live deployment, charging or provisioning occurs.
 See [GitHub releases and single-path cleanup](docs/GITHUB_RELEASES_SINGLE_PATH.md).
+
+### Scalable customer order history
+
+The signed-in account lists 20 local order records at a time and can load
+older records using the session-bound `nextCursor` from
+`GET /api/account/orders?cursor=...`. The cursor is not a payment token and
+never authorizes access or updates. Exact PostgreSQL microsecond keyset
+ordering prevents missing records with identical visible timestamps. SQL
+uses the restricted tenant RLS reader; accounts and revoked sessions cannot
+read each other's pages. Migration `0031` adds the composite read index.
+Local payment/fulfilment statuses are not independent merchant or supplier
+confirmation.

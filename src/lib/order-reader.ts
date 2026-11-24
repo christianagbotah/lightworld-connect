@@ -1,6 +1,9 @@
 import { withTenantReader } from './tenant-reader';
 import { isUuid } from './console-policy';
 import { summarizeOrderProgress, type EntitlementStatus, type OrderProgressStep } from './order-status-policy';
+import {
+  CUSTOMER_ORDER_PAGE_SIZE,issueCustomerOrderCursor,readCustomerOrderCursor,
+} from './customer-order-pagination';
 
 /**
  * Customer-visible order history: a narrow, session-bound projection.
@@ -77,21 +80,46 @@ const ORDER_COLUMNS=`o.id,p.name AS plan_name,p.channel,
   o.total_pesewas::text AS total_pesewas,o.currency,
   o.created_at,o.paid_at,o.fulfilled_at`;
 
+export type CustomerOrderPage = {
+  orders:CustomerOrderRecord[];
+  nextCursor:string|null;
+};
+
+/**
+ * Keyset pagination uses the exact PostgreSQL microsecond timestamp.
+ * JavaScript Date loses the final three fractional digits, so using the
+ * display Date for a cursor could skip/duplicate orders created together.
+ */
 export async function listCustomerOrders(
-  customerId: string, sessionTokenHash: string,
-): Promise<CustomerOrderRecord[]> {
-  const result = await withTenantReader(customerId, sessionTokenHash, (reader) =>
-    reader.query<OrderRow>(
-      `SELECT ${ORDER_COLUMNS}
+  customerId:string,sessionTokenHash:string,cursor:string|null=null,
+):Promise<CustomerOrderPage> {
+  const position=cursor===null
+    ? null : readCustomerOrderCursor(cursor,customerId,sessionTokenHash);
+  const result=await withTenantReader(customerId,sessionTokenHash,(reader)=>
+    reader.query<OrderRow & {cursor_timestamp:string}>(
+      `SELECT ${ORDER_COLUMNS},
+        to_char(o.created_at AT TIME ZONE 'UTC',
+          'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_timestamp
        FROM public.orders o
        JOIN public.plans p ON p.id=o.plan_id
        WHERE o.customer_id=$1
+         AND ($2::timestamptz IS NULL OR
+           (o.created_at,o.id) < ($2::timestamptz,$3::uuid))
        ORDER BY o.created_at DESC,o.id DESC
-       LIMIT 50`,
-      [customerId],
+       LIMIT $4`,
+      [customerId,position?.at??null,position?.id??null,CUSTOMER_ORDER_PAGE_SIZE+1],
     ),
   );
-  return result.rows.map(renderOrder);
+  const visible=result.rows.slice(0,CUSTOMER_ORDER_PAGE_SIZE);
+  const last=visible.at(-1);
+  return {
+    orders:visible.map(renderOrder),
+    nextCursor:result.rows.length>CUSTOMER_ORDER_PAGE_SIZE&&last
+      ? issueCustomerOrderCursor({
+          at:last.cursor_timestamp,id:last.id,
+        },customerId,sessionTokenHash)
+      : null,
+  };
 }
 
 /**
