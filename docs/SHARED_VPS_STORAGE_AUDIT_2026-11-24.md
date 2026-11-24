@@ -74,3 +74,57 @@ trees. Never delete a folder solely because its name contains `old`,
 
 This audit describes an executed maintenance action, not authorization for
 unattended deletion or automatic cleanup of other projects.
+
+## Additional verified cleanup: Shiloh inactive release dependencies (24 November 2026)
+
+The Shiloh Store deployment is still **live from a release directory**.
+Its active systemd `WorkingDirectory` is
+`/home/lightworld/webapps/shiloh-store/current`, a symlink resolving
+to `releases/shiloh-mobile-cta-20261120-46ee68c`. This means a
+single-directory migration for Shiloh is **not complete** and must not be
+implemented by deleting or changing the live symlink.
+
+Before cleanup, fourteen Shiloh release folders each held roughly
+189–192 MiB of duplicate `node_modules` packages. Read-only checks
+found no process command lines, open files, or direct systemd/cron
+references to twelve older release directories. The current and most
+recent predecessor were **explicitly excluded**.
+
+Removed **only** `node_modules` from these twelve inactive releases:
+
+- `3f9b354`, `7541322`, `890f310`, `9bebbfd`
+- `a2babeb`, `b231115`, `e64704f`
+- `hubtel-fee-20261120`, `inventory-20261120`
+- `media-library-20261120`, `media-library-v2-20261120`
+- `qa-order-dialog-20261120`
+
+**Before cleanup:** `df -B1 /` showed 33,268,011,008 bytes
+available. **After cleanup:** 35,618,889,728 bytes available; the
+observed increase was **2,350,878,720 bytes**, or approximately
+**2.19 GiB**. This measured difference applies to this particular
+cleanup window; the shared VPS has concurrent writers.
+
+**Protected without modification:**
+
+- Current live runtime:
+  `releases/shiloh-mobile-cta-20261120-46ee68c`.
+- Most recent pre-current release as rollback candidate:
+  `releases/shiloh-program-media-20261120`.
+- All fourteen release directories and their application source,
+  `server.js`, `.next` build artifacts, public media and metadata.
+  Twelve older releases would require dependency restoration before reuse.
+- Shiloh payment configuration, inventory service, PostgreSQL,
+  cron/systemd configuration and all other project directories.
+
+**Post-cleanup checks:** `shiloh-store.service` remained active with the
+unchanged MainPID `2770838`; `current` resolved to the original
+path; the current and predecessor dependency directories both existed;
+only those **two** `node_modules` directories remained among all
+fourteen Shiloh releases. Lightworld Connect Git checkout stayed clean.
+
+**Next gate:** establish Shiloh GitHub source/version provenance,
+verify a *tested* restore and rollback path, and migrate Shiloh itself
+to a single canonical deployment directory through a separate
+service-specific change. Do not remove the remaining release directories
+before that process. No GitHub release was published for Shiloh during
+this housekeeping operation.
