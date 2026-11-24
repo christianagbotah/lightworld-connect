@@ -17,7 +17,7 @@ const apply=process.argv.includes('--apply');
 const candidates=['.next','node_modules','tsconfig.tsbuildinfo'];
 
 function git(...args) {
-  return execFileSync('git',args,{cwd:root,encoding:'utf8',
+  return execFileSync('git',['-c','safe.directory='+EXPECTED,...args],{cwd:root,encoding:'utf8',
     timeout:10000,stdio:['ignore','pipe','pipe']}).trim();
 }
 
