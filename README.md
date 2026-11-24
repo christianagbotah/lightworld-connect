@@ -389,3 +389,11 @@ uses the restricted tenant RLS reader; accounts and revoked sessions cannot
 read each other's pages. Migration `0031` adds the composite read index.
 Local payment/fulfilment statuses are not independent merchant or supplier
 confirmation.
+
+### Public read-only development preview
+
+Lightworld Connect is available at https://lightworldconnect.lightworldtech.com
+as a **read-only development preview**. Only the synthetic homepage,
+health check and catalogue are currently exposed. No account APIs,
+checkout, real payments, eSIM provisioning or hotspot authorization are
+publicly enabled. See [Public pilot deployment and safety gates](docs/PUBLIC_PILOT_DEPLOYMENT_2026-11-24.md).
