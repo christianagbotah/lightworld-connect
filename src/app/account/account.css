@@ -87,3 +87,27 @@
 
 .account-quote-value .account-inline-action { white-space:normal; padding:7px 9px; text-align:center; margin-top:3px; font-size:10px; }
 .account-quote-value small { display:block; text-transform:capitalize; }
+
+/* Read-only customer order investigation: accessible, mobile-first progress. */
+.account-order-block { display:grid; gap:9px; border:1px solid #395569; border-radius:12px; padding:10px; background:#0a1d2b; min-width:0; }
+.account-order-block > .account-quote-item { border:0; padding:5px; background:transparent; }
+.account-order-toggle { margin:0 4px 4px; width:fit-content; min-height:37px; }
+.account-order-details { margin:0 2px 3px; padding:15px; background:#102d3a; border:1px solid #416375; border-radius:11px; overflow-wrap:anywhere; }
+.account-order-disclaimer { margin:0 0 16px; font-size:11px; line-height:1.7; color:#e4cbaa; }
+.account-order-steps { list-style:none; padding:0; margin:0; display:grid; gap:0; }
+.account-order-step { position:relative; display:grid; grid-template-columns:14px minmax(0,1fr); gap:12px; padding:0 0 19px; min-width:0; }
+.account-order-step:not(:last-child)::before { content:""; position:absolute; left:6px; top:12px; bottom:0; border-left:1px solid #4b6f7b; }
+.account-order-step-symbol { z-index:1; margin-top:4px; width:13px; height:13px; border:2px solid #7393a0; border-radius:50%; background:#0d2535; }
+.account-order-step.state-recorded .account-order-step-symbol { background:#60dcbf; border-color:#9cf5df; }
+.account-order-step.state-unverified .account-order-step-symbol { border-color:#f8d9a8; background:#9e793c; }
+.account-order-step.state-attention .account-order-step-symbol { border-color:#e9a1b4; background:#8b4855; }
+.account-order-step strong { display:block; font-size:12px; color:#f0fffd; }
+.account-order-step small { display:block; margin-top:3px; font-size:10px; color:#c8bdab; }
+.account-order-step p { margin:6px 0 0; color:#b2cbd4; font-size:11px; line-height:1.6; }
+.account-order-next { margin:0; padding:12px; border:1px solid #40677a; border-radius:9px; background:#0b2432; color:#e0eee7; font-size:11px; line-height:1.7; }
+.account-order-next strong { color:#96e7d9; }
+@media (max-width:520px) {
+  .account-order-details { padding:12px; }
+  .account-order-block .account-quote-item { flex-wrap:wrap; }
+  .account-order-block .account-quote-value { text-align:left; }
+}

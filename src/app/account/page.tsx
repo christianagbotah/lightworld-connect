@@ -8,6 +8,21 @@ import {
 } from 'lucide-react';
 import './account.css';
 
+type CustomerOrderDetails = {
+  order:CustomerOrderRecord;
+  entitlement:{id:string;recordedStatus:string;createdAt:string}|null;
+  progress:{
+    key:'order'|'payment'|'fulfilment'|'access';
+    title:string;
+    state:'recorded'|'unverified'|'waiting'|'attention';
+    detail:string;
+  }[];
+  nextAction:string;
+  externalPaymentVerified:false;
+  providerActivationVerified:false;
+  readOnly:true;
+};
+
 type CustomerOrderRecord = {
   id: string; planName: string; channel: 'esim' | 'wifi';
   status: 'awaiting_payment' | 'paid' | 'provisioning' | 'fulfilled'
@@ -89,6 +104,11 @@ export default function AccountPage() {
   const [entitlementsAvailable, setEntitlementsAvailable] = useState(false);
   const [orders, setOrders] = useState<CustomerOrderRecord[]>([]);
   const [ordersAvailable, setOrdersAvailable] = useState(false);
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+  const [orderDetails, setOrderDetails] = useState<CustomerOrderDetails | null>(null);
+  const [orderDetailsBusy, setOrderDetailsBusy] = useState(false);
+  const [orderDetailsError, setOrderDetailsError] = useState('');
+  const orderDetailRequest = useRef<AbortController | null>(null);
   const [sandboxCheckouts, setSandboxCheckouts] = useState<SandboxCheckout[]>([]);
   const [sandboxEnabled, setSandboxEnabled] = useState(false);
   const [sandboxSaving, setSandboxSaving] = useState<string | null>(null);
@@ -115,7 +135,55 @@ export default function AccountPage() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
+  async function viewOrderDetails(orderId:string) {
+    if (selectedOrderId === orderId) {
+      orderDetailRequest.current?.abort();
+      orderDetailRequest.current = null;
+      setSelectedOrderId(null);
+      setOrderDetails(null);
+      setOrderDetailsBusy(false);
+      setOrderDetailsError('');
+      return;
+    }
+    orderDetailRequest.current?.abort();
+    const controller = new AbortController();
+    orderDetailRequest.current = controller;
+    setSelectedOrderId(orderId);
+    setOrderDetails(null);
+    setOrderDetailsBusy(true);
+    setOrderDetailsError('');
+    try {
+      const response = await fetch(
+        '/api/account/orders/' + encodeURIComponent(orderId),
+        {cache:'no-store',signal:controller.signal},
+      );
+      const data = await response.json() as CustomerOrderDetails & {error?:string};
+      if(!response.ok) throw new Error(data.error || 'Unable to load order details.');
+      if(data.order?.id !== orderId || data.readOnly !== true ||
+         data.externalPaymentVerified !== false ||
+         data.providerActivationVerified !== false) {
+        throw new Error('Unexpected order status response.');
+      }
+      if(!controller.signal.aborted) setOrderDetails(data);
+    } catch(cause) {
+      if(!controller.signal.aborted) {
+        setOrderDetailsError(cause instanceof Error ? cause.message : 'Unable to load order details.');
+      }
+    } finally {
+      if(orderDetailRequest.current === controller) {
+        orderDetailRequest.current = null;
+        setOrderDetailsBusy(false);
+      }
+    }
+  }
+
   const reload = useCallback(async () => {
+    orderDetailRequest.current?.abort();
+    orderDetailRequest.current = null;
+    setSelectedOrderId(null);
+    setOrderDetails(null);
+    setOrderDetailsError('');
+    setOrderDetailsBusy(false);
     try {
       const response = await fetch('/api/account', { cache: 'no-store' });
       if (response.status === 503) {
@@ -778,23 +846,66 @@ export default function AccountPage() {
                 ) : orders.length ? (
                   <div className="account-quote-list">
                     {orders.map((order) => (
-                      <div className="account-quote-item" key={order.id}>
-                        <div>
-                          <strong>{order.planName} × {order.quantity}</strong>
-                          <small>{order.channel === 'wifi' ? 'Wi-Fi' : 'eSIM'} ·
-                            {' '}Order #{order.id.slice(0,8).toUpperCase()}
-                          </small>
-                          <small>{orderStatusLabels[order.status]}</small>
-                          <small>Recorded {new Date(order.createdAt).toLocaleDateString('en-GH',{
-                            year:'numeric',month:'short',day:'numeric',
-                          })}</small>
+                      <article className="account-order-block" key={order.id}>
+                        <div className="account-quote-item">
+                          <div>
+                            <strong>{order.planName} × {order.quantity}</strong>
+                            <small>{order.channel === 'wifi' ? 'Wi-Fi' : 'eSIM'} ·
+                              {' '}Order #{order.id.slice(0,8).toUpperCase()}
+                            </small>
+                            <small>{orderStatusLabels[order.status]}</small>
+                            <small>Recorded {new Date(order.createdAt).toLocaleDateString('en-GH',{
+                              year:'numeric',month:'short',day:'numeric',
+                            })}</small>
+                          </div>
+                          <div className="account-quote-value">
+                            <strong>{formatPesewas(order.totalPesewas)}</strong>
+                            <small>Ghana cedis · read only</small>
+                            <small>Activation not verified</small>
+                          </div>
                         </div>
-                        <div className="account-quote-value">
-                          <strong>{formatPesewas(order.totalPesewas)}</strong>
-                          <small>Ghana cedis · read only</small>
-                          <small>Activation not verified</small>
-                        </div>
-                      </div>
+                        <button className="account-inline-action account-order-toggle"
+                          type="button" aria-expanded={selectedOrderId === order.id}
+                          aria-controls={'account-order-detail-'+order.id}
+                          onClick={() => { void viewOrderDetails(order.id); }}>
+                          {selectedOrderId === order.id ? 'Hide order progress' : 'View order progress'}
+                        </button>
+                        {selectedOrderId === order.id && (
+                          <section id={'account-order-detail-'+order.id}
+                            className="account-order-details" aria-label="Recorded order progress">
+                            {orderDetailsBusy ? (
+                              <p role="status" className="account-muted">Loading recorded order progress…</p>
+                            ) : orderDetailsError ? (
+                              <p role="alert" className="account-muted">{orderDetailsError}</p>
+                            ) : orderDetails?.order.id === order.id ? (
+                              <>
+                                <p className="account-order-disclaimer">
+                                  This is a local order history—not a merchant receipt, supplier confirmation
+                                  or evidence that you can use mobile data or Wi-Fi.
+                                </p>
+                                <ol className="account-order-steps">
+                                  {orderDetails.progress.map((step) => (
+                                    <li key={step.key} className={'account-order-step state-'+step.state}>
+                                      <span className="account-order-step-symbol" aria-hidden="true"/>
+                                      <div>
+                                        <strong>{step.title}</strong>
+                                        <small>{step.state === 'recorded' ? 'Local record'
+                                          : step.state === 'attention' ? 'Requires review'
+                                            : step.state === 'unverified' ? 'Not independently verified'
+                                              : 'Awaiting verification'}</small>
+                                        <p>{step.detail}</p>
+                                      </div>
+                                    </li>
+                                  ))}
+                                </ol>
+                                <p className="account-order-next"><strong>Next step:</strong> {orderDetails.nextAction}</p>
+                              </>
+                            ) : (
+                              <p className="account-muted">Order details are unavailable.</p>
+                            )}
+                          </section>
+                        )}
+                      </article>
                     ))}
                   </div>
                 ) : (

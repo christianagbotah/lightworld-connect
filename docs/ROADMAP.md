@@ -154,3 +154,6 @@
 
 - [x] Customer account: read-only tenant-isolated order history with safe ordered-plan names, amounts in ₵, status and timestamps; no write or purchase endpoint. PostgreSQL plan RLS restricts visibility to plans the signed-in customer has actually ordered, including unpublished plans, with strict column privileges and CI regression tests (migration 0030).
 - [ ] Complete real customer purchase lifecycle after licensed merchant and wholesale agreements: catalog-to-checkout order creation with fixed immutable item snapshots, independent merchant verification, refund/dispute handling, provider-issued entitlement status and customer delivery confirmation.
+
+- [x] Customer journey: expandable per-order progress with independent order ownership checks, a session-bound read-only linked entitlement status, failure/refund guidance, responsive accessible timeline and tests across all seven order states. Local payment/fulfilment/entitlement states are unverified; the flow never processes payments or activates devices.
+- [ ] Introduce live customer order updates only after licensed payment verification, supplier-side provisioning certification and independent fulfilment/entitlement reconciliation; retain a history of real signed evidence rather than deriving verification from local status flags.

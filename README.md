@@ -366,3 +366,5 @@ To inspect all five sample outcomes, run `node scripts/run-offline-quota-rehears
 - `/api/console/provisioning-diagnostics/[outboxId]/reviews` — administrator-only, same-origin, recent-login, structured sandbox triage actions (investigating/escalated/on hold) with append-only versioned audit evidence. **Never retries, activates, bills or contacts suppliers.**
 
 - `/api/account/orders` — authenticated, uncached, read-only history of existing order records and ordered plan names. Uses a separate least-privileged PostgreSQL reader with session-bound RLS and column grants (no payment references, provider secrets, idempotency keys or activation codes). Recorded `paid`/`fulfilled` states are NOT independently verified payment or activation evidence in this development build.
+
+- `/api/account/orders/[orderId]` — customer-owned, read-only order detail and four-step progress timeline. All reads happen through the same authenticated RLS tenant-reader transaction; no merchant reference, provider response, installation code or device credential is accessible. Database payment, fulfilment and entitlement statuses remain explicitly unverified.

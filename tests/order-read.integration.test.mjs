@@ -70,7 +70,26 @@ test('customer order records are session-bound and use strict order/plan column 
        VALUES($1,$2,'Unordered Confidential Plan','esim',1200,3600,$3)`,
       [unownedPlan,'unowned-'+suffix,supplierId],
     );
+    // Even a locally "active" entitlement is NOT supplier confirmation.
+    const entitlementIds=[randomUUID(),randomUUID()];
+    for(let i=0;i<2;i++) {
+      await db.query(
+        `INSERT INTO entitlements(id,order_id,customer_id,plan_id,channel,status,
+          supplier_reference)
+         VALUES ($1,$2,$3,$4,'esim',$5,$6)`,
+        [entitlementIds[i],orderIds[i],customers[i],planIds[i],
+          i===0?'active':'pending','PRIVATE_SUPPLIER_REF_'+i+suffix],
+      );
+    }
     await db.query('SET LOCAL ROLE lwc_ci_partner_reader');
+    const detailSql=`SELECT o.id,p.name AS plan_name,p.channel,o.status,o.quantity,
+         o.total_pesewas::text AS total_pesewas,o.currency,
+         o.created_at,o.paid_at,o.fulfilled_at
+       FROM orders o JOIN plans p ON p.id=o.plan_id
+       WHERE o.id=$1 AND o.customer_id=$2 LIMIT 1`;
+    const linkedSql=`SELECT id,status,created_at
+       FROM entitlements WHERE order_id=$1 AND customer_id=$2
+         AND channel='esim' ORDER BY created_at DESC,id DESC LIMIT 1`;
     const permissions=await db.query(
       `SELECT
         has_column_privilege(current_user,'public.orders','id','SELECT') AS order_id,
@@ -96,6 +115,15 @@ test('customer order records are session-bound and use strict order/plan column 
     assert.equal(first.rows[0].id,orderIds[0]);
     assert.equal(first.rows[0].plan_name,'Private Plan 0');
     assert.equal(first.rows[0].total_pesewas,'1200');
+    assert.equal((await db.query(detailSql,[orderIds[0],customers[0]])).rowCount,1);
+    assert.equal((await db.query(detailSql,[orderIds[1],customers[0]])).rowCount,0);
+    assert.equal((await db.query(detailSql,[orderIds[0],customers[1]])).rowCount,0);
+    const ownAccess=await db.query(linkedSql,[orderIds[0],customers[0]]);
+    assert.equal(ownAccess.rowCount,1);
+    assert.equal(ownAccess.rows[0].id,entitlementIds[0]);
+    assert.equal(ownAccess.rows[0].status,'active');
+    assert.equal((await db.query(linkedSql,[orderIds[1],customers[0]])).rowCount,0,
+      'The signed-in account cannot see a linked entitlement for another order.');
     assert.equal((await db.query(orderedPlansSql,[customers[1]])).rowCount,0);
     const visiblePlans=await db.query('SELECT id FROM plans');
     assert.deepEqual(visiblePlans.rows.map(row=>row.id),[planIds[0]]);
@@ -106,6 +134,9 @@ test('customer order records are session-bound and use strict order/plan column 
       'SELECT supplier_id FROM plans',
       'SELECT price_pesewas FROM plans',
       'SELECT * FROM plans',
+      'SELECT supplier_reference FROM entitlements',
+      'SELECT encrypted_activation_data FROM entitlements',
+      'SELECT * FROM entitlements',
     ]){
       await db.query('SAVEPOINT denied_order_secret');
       await assert.rejects(db.query(query),e=>e.code==='42501',query);
@@ -119,12 +150,20 @@ test('customer order records are session-bound and use strict order/plan column 
     await db.query("SELECT set_config('lwc.session_hash',$1,true)",[tokens[1]]);
     assert.deepEqual((await db.query(orderedPlansSql,[customers[1]])).rows.map(row=>row.id),[orderIds[1]]);
     assert.deepEqual((await db.query('SELECT id FROM plans')).rows.map(row=>row.id),[planIds[1]]);
+    assert.equal((await db.query(detailSql,[orderIds[0],customers[1]])).rowCount,0);
+    const secondAccess=await db.query(linkedSql,[orderIds[1],customers[1]]);
+    assert.equal(secondAccess.rowCount,1);
+    assert.equal(secondAccess.rows[0].id,entitlementIds[1]);
+    assert.equal(secondAccess.rows[0].status,'pending');
+    assert.equal((await db.query(linkedSql,[orderIds[0],customers[1]])).rowCount,0);
     await db.query("SELECT set_config('lwc.session_hash',$1,true)",[tokens[0]]);
     await db.query('RESET ROLE');
     await db.query('UPDATE customer_sessions SET revoked_at=now() WHERE token_hash=$1',[tokens[0]]);
     await db.query('SET LOCAL ROLE lwc_ci_partner_reader');
     assert.equal((await db.query(orderedPlansSql,[customers[0]])).rowCount,0,
       'Revocation must immediately end order visibility.');
+    assert.equal((await db.query(detailSql,[orderIds[0],customers[0]])).rowCount,0);
+    assert.equal((await db.query(linkedSql,[orderIds[0],customers[0]])).rowCount,0);
   } finally {
     if(begun)await db.query('ROLLBACK');
     db.release();

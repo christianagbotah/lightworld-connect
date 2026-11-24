@@ -114,6 +114,22 @@ test('customer HTTP journey: origin protection, persistence, session lifecycle',
       body:JSON.stringify({action:'mark_paid'}),
     });
     assert.equal(unsupported.status,405);
+    const unknownId=randomUUID();
+    const unknown=await call('/api/account/orders/'+unknownId,{cookie:initialCookie});
+    assert.equal(unknown.status,404);
+    const malformed=await call('/api/account/orders/not-an-order',{cookie:initialCookie});
+    assert.equal(malformed.status,404);
+    assert.deepEqual(unknown.body,malformed.body,
+      'Invalid and unknown order IDs must have identical public errors.');
+    const otherOrder=await call('/api/account/orders/'+unknownId);
+    assert.equal(otherOrder.status,401);
+    const statusMutation=await fetch(
+      new URL('/api/account/orders/'+unknownId,origin),
+      {method:'POST',
+       headers:{Origin:origin,Cookie:initialCookie,'Content-Type':'application/json'},
+       body:JSON.stringify({status:'paid',paymentReference:'forged'})},
+    );
+    assert.equal(statusMutation.status,405);
   });
 
   await t.test('profile mutation rejects missing Origin', async () => {
