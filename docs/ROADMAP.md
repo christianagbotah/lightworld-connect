@@ -160,3 +160,7 @@
 
 - [x] Development: provider-neutral, read-only merchant evidence comparison policy and adapter contract for signed raw callbacks, independently queried transactions and authenticated settlement statements. Tests reject mismatches, reversals, fees, invalid timestamps and unbounded amounts. Even a candidate match can **never** mark an order paid, refund or provision connectivity.
 - [ ] Connect a licensed merchant provider (Hubtel/Paystack/Flutterwave selected by commercial contract): provider-specific signature verification, immutable replay-resistant callback inbox, independent transaction API, real statement reconciliation, restricted writer identity, audited commercial ledger and certification.
+
+- [x] GitHub-first candidate versioning: strict semver RC tags, full CI gate, verified development-only archive/checksum/manifest, GitHub prerelease publication, and zero automatic VPS deployments.
+- [x] Single Lightworld Connect VPS checkout policy and narrowly restricted dry-run-first cleanup for Git-ignored `.next`, `node_modules`, TypeScript build cache only; preserve secrets, source, databases, other apps and backups.
+- [ ] Independently certified **stable** release and gated single-directory production deployment after merchant, eSIM supplier, Wi-Fi hardware, legal, security and rollback acceptance.

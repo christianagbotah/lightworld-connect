@@ -368,3 +368,12 @@ To inspect all five sample outcomes, run `node scripts/run-offline-quota-rehears
 - `/api/account/orders` — authenticated, uncached, read-only history of existing order records and ordered plan names. Uses a separate least-privileged PostgreSQL reader with session-bound RLS and column grants (no payment references, provider secrets, idempotency keys or activation codes). Recorded `paid`/`fulfilled` states are NOT independently verified payment or activation evidence in this development build.
 
 - `/api/account/orders/[orderId]` — customer-owned, read-only order detail and four-step progress timeline. All reads happen through the same authenticated RLS tenant-reader transaction; no merchant reference, provider response, installation code or device credential is accessible. Database payment, fulfilment and entitlement statuses remain explicitly unverified.
+
+### GitHub releases and one-directory VPS policy
+
+Lightworld Connect versions and development-only runtime archives are retained
+in GitHub Releases, not duplicated on the VPS. The only approved local project
+directory is `/home/lightworld/webapps/lightworld-connect`. Candidate tags
+(`v0.1.0-rc.N`) run all checks and publish **prerelease-only** demo bundles
+after both CI jobs pass; no live deployment, charging or provisioning occurs.
+See [GitHub releases and single-path cleanup](docs/GITHUB_RELEASES_SINGLE_PATH.md).

@@ -2,6 +2,8 @@ name: Foundation checks
 on:
   push:
     branches: [main]
+    # GitHub retains versioned development-only artifacts; no VPS deployment.
+    tags: ['v*.*.*-rc.*']
   pull_request:
     branches: [main]
 
@@ -133,3 +135,48 @@ jobs:
           fi
           SMOKE_BASE_URL=http://127.0.0.1:3100 node --test tests/http.smoke.test.mjs tests/email-security.smoke.test.mjs tests/demo-quotes.smoke.test.mjs tests/console.smoke.test.mjs tests/sessions.smoke.test.mjs tests/sandbox-payments.smoke.test.mjs tests/lab-wifi-accounting.smoke.test.mjs tests/radius-accounting-preview.smoke.test.mjs
           node scripts/reconcile-sandbox-test-ledger.mjs
+
+  github-development-prerelease:
+    name: Publish GitHub development-only prerelease
+    needs: [quality, auth-integration]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout exact versioned source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate semver candidate tag and version
+        run: node ops/validate-release-tag.mjs
+      - name: Retrieve tested GitHub build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: lightworld-connect-development-only-${{ github.sha }}
+          path: dist/ci-artifacts
+      - name: Verify signed-off development-only artifact format
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          archives=(dist/ci-artifacts/*.tar.gz)
+          [[ "${#archives[@]}" -eq 1 ]] || { echo "Expected one development archive"; exit 1; }
+          node ops/ci-artifact.mjs verify "${archives[0]}" "$GITHUB_SHA"
+          (cd dist/ci-artifacts && sha256sum --check *.sha256)
+      - name: Publish immutable development candidate to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "$GITHUB_REF_NAME" \
+            dist/ci-artifacts/*.tar.gz \
+            dist/ci-artifacts/*.tar.gz.sha256 \
+            dist/ci-artifacts/*.tar.gz.manifest.json \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --prerelease \
+            --title "Lightworld Connect $GITHUB_REF_NAME — development only" \
+            --notes-file ops/GITHUB_RELEASE_NOTES.md
