@@ -17,16 +17,27 @@ certify merchant, telecom, eSIM, network-device or legal integrations.
   standalone archive from commit `286cef3b009fa523daf1d7d164fa59e94c4a10c1`.
   Verified checksum, embedded manifest and source SHA before unpacking.
 - Built Next.js runtime: approx. 72 MB.
-- Nginx virtual host:
-  `/usr/local/apps/nginx/etc/conf.d/zzz-lightworldconnect-demo.conf`.
+- **Webuzo-registered subdomain**: `lightworldconnect.lightworldtech.com`,
+  owned by `lightworld`, type `subdomain`, parent `lightworldtech.com`,
+  canonical document root `/home/lightworld/webapps/lightworld-connect`.
+- Webuzo-generated Nginx vhost:
+  `/usr/local/apps/nginx/etc/conf.d/webuzoVH.conf`.
+- Webuzo-persistent per-domain Next.js proxy/security configuration:
+  `/var/webuzo-data/nginx/custom/domains/lightworldconnect.lightworldtech.com.conf`.
+  There is **no duplicate manually managed server block** for this hostname.
 - Loopback-only systemd service:
   `/etc/systemd/system/lightworld-connect-demo.service` on `127.0.0.1:3167`.
 - ACME HTTP-01 webroot: `/var/www/lightworldconnect-acme`.
 - Let's Encrypt certificate:
   `/etc/letsencrypt/live/lightworldconnect.lightworldtech.com/fullchain.pem`,
-  valid through **2027-02-22**. Renewal is managed by certbot. The
-  scoped deploy hook `/etc/letsencrypt/renewal-hooks/deploy/35-lightworldconnect-nginx-reload.sh`
-  validates and reloads Nginx only for this certificate on renewal.
+  valid through **2027-02-22**. Webuzo's vhost reads the matching
+  fullchain and key copied into its own per-domain SSL files. The
+  scoped certbot deploy hook
+  `/etc/letsencrypt/renewal-hooks/deploy/35-lightworldconnect-nginx-reload.sh`
+  verifies the certificate/key pair, updates Webuzo's files with secured key
+  permissions, tests the Nginx configuration and reloads it upon renewal.
+  This avoids relying on the self-signed certificate initially generated
+  by Webuzo.
 
 ## Verified request behavior
 

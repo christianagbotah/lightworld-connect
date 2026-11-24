@@ -397,3 +397,11 @@ as a **read-only development preview**. Only the synthetic homepage,
 health check and catalogue are currently exposed. No account APIs,
 checkout, real payments, eSIM provisioning or hotspot authorization are
 publicly enabled. See [Public pilot deployment and safety gates](docs/PUBLIC_PILOT_DEPLOYMENT_2026-11-24.md).
+
+**VPS domain management:** `lightworldconnect.lightworldtech.com` is
+registered under Webuzo → Domains → Manage Domains for the `lightworld`
+account. Its document root is the canonical `webapps/lightworld-connect`
+directory. Webuzo's generated Nginx virtual host uses a persistent
+per-domain Next.js proxy configuration, with Let's Encrypt SSL synchronized
+at renewal. No parallel manual Nginx virtual host or duplicate app directory
+is required.
