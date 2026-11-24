@@ -80,3 +80,10 @@ project's active process, web-server root, launch config, rollback pointer,
 snapshot/backup retention, open files and release provenance **before** any
 deletion. In particular, folders with `backup`, `release`, `research`,
 `workspaces` or staging names are **not** automatically redundant.
+
+### Verified cleanup audit (24 November 2026)
+
+See [shared VPS storage cleanup audit](SHARED_VPS_STORAGE_AUDIT_2026-11-24.md)
+for executed cache-only deletions, retained live release targets, and
+post-cleanup service/disk verification. This record does not authorize
+unattended cleanup of other projects.
