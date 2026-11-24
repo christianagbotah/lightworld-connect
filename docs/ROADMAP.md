@@ -157,3 +157,6 @@
 
 - [x] Customer journey: expandable per-order progress with independent order ownership checks, a session-bound read-only linked entitlement status, failure/refund guidance, responsive accessible timeline and tests across all seven order states. Local payment/fulfilment/entitlement states are unverified; the flow never processes payments or activates devices.
 - [ ] Introduce live customer order updates only after licensed payment verification, supplier-side provisioning certification and independent fulfilment/entitlement reconciliation; retain a history of real signed evidence rather than deriving verification from local status flags.
+
+- [x] Development: provider-neutral, read-only merchant evidence comparison policy and adapter contract for signed raw callbacks, independently queried transactions and authenticated settlement statements. Tests reject mismatches, reversals, fees, invalid timestamps and unbounded amounts. Even a candidate match can **never** mark an order paid, refund or provision connectivity.
+- [ ] Connect a licensed merchant provider (Hubtel/Paystack/Flutterwave selected by commercial contract): provider-specific signature verification, immutable replay-resistant callback inbox, independent transaction API, real statement reconciliation, restricted writer identity, audited commercial ledger and certification.

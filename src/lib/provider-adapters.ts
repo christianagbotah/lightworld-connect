@@ -1,4 +1,12 @@
 // Interface definitions for future contracted suppliers.
+// Payment provider interfaces remain deliberately unconnected until contracts,
+// signed callback certification, transaction lookup and settlement are approved.
+export type {
+  MerchantSignedCallbackVerifier,
+  MerchantTransactionLookup,
+  MerchantSettlementStatementSource,
+  MerchantIntegrationCertification,
+} from './merchant-provider-contract';
 // DO NOT attach real credentials or imply successful provisioning.
 // Supplier activationCode is highly sensitive and transient: any future
 // service consuming it MUST immediately encrypt it using
