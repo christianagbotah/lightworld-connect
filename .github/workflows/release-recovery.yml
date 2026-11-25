@@ -1,0 +1,78 @@
+name: GitHub release recovery rehearsal
+on:
+  pull_request:
+    branches: [main, feat/identity-postgres-foundation]
+    paths:
+      - '.github/workflows/release-recovery.yml'
+      - 'ops/ci-artifact.mjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release-recovery-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  recover:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - tag: v0.1.0-rc.5
+            sha: 7a8ba32f5f8b832072003de9cc0f1daa1c5f3b66
+          - tag: v0.1.0-rc.7
+            sha: 479375941b1aadfee36e8ee44f255fc8be2d911c
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Retrieve exact tagged development artifact from GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ matrix.tag }}
+          SOURCE_SHA: ${{ matrix.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq ".object")
+          for depth in {1..5}; do
+            kind=$(jq -r ".type" <<< "$ref")
+            object_sha=$(jq -r ".sha" <<< "$ref")
+            if [[ "$kind" == commit ]]; then break; fi
+            [[ "$kind" == tag && "$object_sha" =~ ^[0-9a-f]{40}$ ]]
+            ref=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$object_sha" --jq ".object")
+          done
+          [[ "$kind" == commit && "$object_sha" == "$SOURCE_SHA" ]] || { echo "Tag does not resolve to expected source SHA"; exit 1; }
+          mkdir "$RUNNER_TEMP/recovery"
+          archive="lightworld-connect-development-demo-only-${SOURCE_SHA:0:12}.tar.gz"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/recovery" --pattern "$archive" --pattern "$archive.sha256" --pattern "$archive.manifest.json"
+          node ops/ci-artifact.mjs verify "$RUNNER_TEMP/recovery/$archive" "$SOURCE_SHA"
+          (cd "$RUNNER_TEMP/recovery" && sha256sum --check "$archive.sha256")
+          python3 - "$RUNNER_TEMP/recovery/$archive" "$RUNNER_TEMP/recovered" <<'PY'
+          import pathlib, sys, tarfile
+          dst = pathlib.Path(sys.argv[2])
+          dst.mkdir()
+          with tarfile.open(sys.argv[1], 'r:gz') as archive:
+              archive.extractall(dst, filter='data')
+          PY
+      - name: Boot recovered standalone bundle with no real credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/recovered"
+          env -i PATH="$PATH" HOME="$RUNNER_TEMP" NODE_ENV=production NEXT_PUBLIC_DEMO_MODE=true HOSTNAME=127.0.0.1 PORT=3105 node server.js > "$RUNNER_TEMP/recovery-server.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in {1..30}; do
+            if curl --fail --silent --max-time 3 http://127.0.0.1:3105/api/health > "$RUNNER_TEMP/recovery-health.json"; then break; fi
+            kill -0 "$pid"
+            sleep 1
+          done
+          node -e 'const h=require(process.argv[1]); if(h.status!=="ok"||h.mode!=="development-demo") process.exit(1)' "$RUNNER_TEMP/recovery-health.json"
+          curl --fail --silent --max-time 10 http://127.0.0.1:3105/ > /dev/null
+          curl --fail --silent --max-time 10 http://127.0.0.1:3105/account > /dev/null
+          echo "Recovered restricted demo successfully; no VPS, database, payment or network activation."
