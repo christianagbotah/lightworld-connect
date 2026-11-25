@@ -1,6 +1,6 @@
 import { InputError } from './auth-policy.ts';
-export const surveyKeys=['host_permission','backhaul_feasibility','power_feasibility','rf_coverage','installation_safety','community_demand'] as const;
-export type SurveyKey=typeof surveyKeys[number];
+import { surveyKeys, type SurveyKey } from "./site-survey-summary.ts";
+export { surveyKeys, type SurveyKey };
 export type SurveyFinding='not_assessed'|'reported_suitable'|'reported_blocked';
 export function validateSiteSurvey(raw:Record<string,unknown>) {
  if(typeof raw.checkKey!=='string'||!surveyKeys.includes(raw.checkKey as SurveyKey))throw new InputError('Choose a supported survey item.');
