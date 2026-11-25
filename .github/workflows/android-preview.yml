@@ -27,8 +27,17 @@ jobs:
           gradle-version: '8.9'
       - name: Generate catalogue from shared web source
         run: node --experimental-strip-types scripts/generate-android-catalog.mjs
-      - name: Install Android SDK
-        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Set up Android command-line tools
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Verify Android SDK availability
+        run: |
+          set -euo pipefail
+          command -v sdkmanager
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          sdkmanager --version
       - name: Build native debug preview and run lint
         run: gradle -p android :app:assembleDebug :app:lintDebug --no-daemon
       - name: Verify APK and checksum
