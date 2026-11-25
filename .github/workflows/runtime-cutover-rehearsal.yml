@@ -2,7 +2,7 @@ name: Runtime cutover and rollback rehearsal
 on:
   pull_request:
     branches: [main, feat/identity-postgres-foundation]
-    paths: ['.github/workflows/runtime-cutover-rehearsal.yml']
+    paths: ['.github/workflows/runtime-cutover-rehearsal.yml', 'ops/*runtime*.py']
 permissions:
   contents: read
 jobs:
@@ -18,6 +18,8 @@ jobs:
           node-version: '22'
       - name: Test unsafe archives and checksum rejection
         run: python3 ops/test-safe-runtime-extract.py
+      - name: Test staging failure isolation and retention
+        run: python3 ops/test-stage-runtime.py
       - name: Recover and verify both approved demo bundles
         env:
           GH_TOKEN: ${{ github.token }}
