@@ -119,7 +119,9 @@ cleanup() {
 }
 trap cleanup EXIT
 for i in $(seq 1 30); do
-    kill -0 "$pid"
+    # The service drops privileges; kill -0 may return EPERM for a
+    # running server. Check existence and the actual bound UDP sockets.
+    [[ -d "/proc/$pid" ]] || die "RADIUS process exited before readiness"
     if ss -lun | grep -q '127.0.0.1:1812' && ss -lun | grep -q '127.0.0.1:1813'; then break; fi
     sleep 1
 done
