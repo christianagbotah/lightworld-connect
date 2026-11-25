@@ -110,3 +110,14 @@ test('installation UI offers user-triggered prompts and never advertises an APK'
   assert.doesNotMatch(source, /localStorage|sessionStorage|caches\.open|alert\(|confirm\(/);
   assert.match(read('src/components/connect-dashboard.tsx'), /<InstallPreview\s*\/>/);
 });
+
+test('manual installation instructions preserve modal keyboard and scroll boundaries', () => {
+  const source = read('src/components/install-preview.tsx');
+  assert.match(source, /event.key !== 'Tab'/);
+  assert.match(source, /event.shiftKey && active === first/);
+  assert.match(source, /!event.shiftKey && active === last/);
+  assert.match(source, /document.body.style.overflow = 'hidden'/);
+  assert.match(source, /document.body.style.overflow = previousOverflow/);
+  assert.match(source, /trigger.focus\(\{ preventScroll: true \}\)/);
+  assert.match(read('e2e/public-preview.spec.mjs'), /manual install dialog traps keyboard focus/);
+});

@@ -13,6 +13,8 @@ type BrowserInstallPrompt = Event & {
 export default function InstallPreview() {
   const pending = useRef<BrowserInstallPrompt | null>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
+  const doneButton = useRef<HTMLButtonElement>(null);
+  const triggerButton = useRef<HTMLButtonElement>(null);
   const [installed, setInstalled] = useState(false);
   const [instructionsOpen, setInstructionsOpen] = useState(false);
   const [platform, setPlatform] = useState<'android' | 'ios' | 'desktop'>('desktop');
@@ -52,12 +54,33 @@ export default function InstallPreview() {
 
   useEffect(() => {
     if (!instructionsOpen) return;
+    const trigger = triggerButton.current;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setInstructionsOpen(false);
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setInstructionsOpen(false);
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const first = closeButton.current;
+      const last = doneButton.current;
+      if (!first || !last) return;
+      const active = document.activeElement;
+      if (active !== first && active !== last ||
+        (event.shiftKey && active === first) || (!event.shiftKey && active === last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     closeButton.current?.focus();
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = previousOverflow;
+      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+    };
   }, [instructionsOpen]);
 
   async function requestInstall() {
@@ -88,7 +111,7 @@ export default function InstallPreview() {
 
   return (
     <>
-      <button type="button" className="btn btn-outline install-preview-trigger"
+      <button type="button" className="btn btn-outline install-preview-trigger" ref={triggerButton}
         onClick={() => void requestInstall()}>
         <Download size={16} /> Install web preview
       </button>
@@ -131,7 +154,7 @@ export default function InstallPreview() {
               <span>Preview only. No real payments, mobile data, eSIM activation or Wi-Fi
                 access. Account and payment details are never stored offline.</span>
             </div>
-            <button type="button" className="btn btn-primary install-preview-done"
+            <button type="button" className="btn btn-primary install-preview-done" ref={doneButton}
               onClick={() => setInstructionsOpen(false)}>
               Understood
             </button>

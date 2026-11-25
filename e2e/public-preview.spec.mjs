@@ -39,6 +39,37 @@ test('responsive storefront renders without horizontal overflow and filters samp
   expect(pageErrors).toEqual([]);
 });
 
+test('manual install dialog traps keyboard focus and restores the trigger on dismissal', async ({page}) => {
+  // Suppress the native browser install event so the manual instructions
+  // path can be tested deterministically in both browser projects.
+  await page.addInitScript(() => {
+    window.addEventListener('beforeinstallprompt', event => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }, true);
+  });
+  await page.goto('/');
+  const trigger = page.getByRole('button', {name:'Install web preview'});
+  await trigger.click();
+  const modal = page.getByRole('dialog', {name:'Add the preview to your home screen'});
+  const close = modal.getByRole('button', {name:'Close installation instructions'});
+  const done = modal.getByRole('button', {name:'Understood'});
+  await expect(close).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(done).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(close).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(done).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(modal).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await done.click();
+  await expect(modal).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+});
+
 test('browser-only Wi-Fi checkout calculates ₵ amounts and never posts an order', async ({page})=>{
   const writes=protectedWrites(page);
   await page.goto('/');
