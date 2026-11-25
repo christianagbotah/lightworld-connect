@@ -38,7 +38,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.sha')" = "$SOURCE_SHA"
+          ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq ".object")
+          for depth in {1..5}; do
+            kind=$(jq -r ".type" <<< "$ref")
+            object_sha=$(jq -r ".sha" <<< "$ref")
+            if [[ "$kind" == commit ]]; then break; fi
+            [[ "$kind" == tag && "$object_sha" =~ ^[0-9a-f]{40}$ ]]
+            ref=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$object_sha" --jq ".object")
+          done
+          [[ "$kind" == commit && "$object_sha" == "$SOURCE_SHA" ]] || { echo "Tag does not resolve to expected source SHA"; exit 1; }
           mkdir "$RUNNER_TEMP/recovery"
           archive="lightworld-connect-development-demo-only-${SOURCE_SHA:0:12}.tar.gz"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/recovery" --pattern "$archive" --pattern "$archive.sha256" --pattern "$archive.manifest.json"
