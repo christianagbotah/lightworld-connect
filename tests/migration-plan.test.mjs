@@ -12,7 +12,8 @@ test('migration runner includes all sequential SQL files, including the latest i
   assert.equal(plan[0][0], '0001_initial');
   assert.ok(plan.some(([id]) => id === '0031_order_history_keyset_index'));
   assert.ok(plan.some(([id]) => id === '0032_site_feasibility'));
-  assert.ok(plan.length >= 32);
+  assert.ok(plan.some(([id]) => id === '0033_site_survey_events'));
+  assert.ok(plan.length >= 33);
   assert.deepEqual(plan.map((item) => item[0]), [...new Set(plan.map((item) => item[0]))]);
 });
 

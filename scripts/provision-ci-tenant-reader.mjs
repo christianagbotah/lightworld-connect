@@ -26,7 +26,7 @@ if (!validPassword || process.env.LWC_ALLOW_CI_TENANT_ROLE !== 'yes'
     await db.query('ALTER ROLE ' + role + ' SET default_transaction_read_only=on');
     await db.query('GRANT USAGE ON SCHEMA public TO ' + role);
     await db.query(
-      'GRANT SELECT ON organizations,organization_memberships,organization_contacts,demo_customer_quotes,sandbox_payment_intents,sites,gateways,pilot_site_review_events,gateway_field_check_events,gateway_checklist_review_events,gateway_hardware_inventory,gateway_hardware_inventory_events,gateway_lab_key_proof_events TO ' + role,
+      'GRANT SELECT ON organizations,organization_memberships,organization_contacts,demo_customer_quotes,sandbox_payment_intents,sites,gateways,pilot_site_review_events,gateway_field_check_events,gateway_checklist_review_events,gateway_hardware_inventory,gateway_hardware_inventory_events,gateway_lab_key_proof_events,site_survey_events TO ' + role,
     );
     // Customer plan history needs an explicit allowlist. Table-wide SELECT
     // would expose encrypted activation payloads and supplier references.

@@ -518,6 +518,16 @@ test('console roles prevent self-escalation, cross-partner access and live activ
     assert.deepEqual(listViewer.body.sites.find(s=>s.id===siteOne).feasibility,siteCreated.body.site.feasibility);
     assert.equal(anotherSite.body.site.feasibility.estimatedPeakUsers,null);
     assert.equal(listViewer.body.live,false);
+    const surveyPath=sitesPath(orgOne)+'/'+siteOne+'/survey';
+    const surveyObservation={checkKey:'backhaul_feasibility',finding:'reported_suitable',expectedVersion:0,note:'Fibre backhaul proposed; contract not verified.'};
+    assert.equal((await request(surveyPath,{method:'POST',cookie:viewer.cookie,data:surveyObservation})).status,403);
+    const surveyCreated=await request(surveyPath,{method:'POST',cookie:manager.cookie,data:surveyObservation});
+    assert.equal(surveyCreated.status,201,JSON.stringify(surveyCreated.body));
+    assert.equal(surveyCreated.body.networkActivated,false);
+    assert.equal((await request(surveyPath,{method:'POST',cookie:manager.cookie,data:surveyObservation})).status,409);
+    const surveyList=await request(sitesPath(orgOne),{cookie:viewer.cookie});
+    assert.equal(surveyList.status,200);
+    assert.equal(surveyList.body.sites.find(s=>s.id===siteOne).surveys[0].version,1);
     const emptyOtherOrg=await request(sitesPath(orgTwo),{cookie:admin.cookie});
     assert.equal(emptyOtherOrg.status,200);
     assert.equal(emptyOtherOrg.body.sites.length,0);

@@ -92,6 +92,7 @@ type PilotSite = {
   reviewedAt: string | null; reviewNote: string | null; reviewVersion: number;
   reviewHistory: SiteReviewEvent[];
   feasibility?: {siteKind:string;proposedBackhaul:string;proposedPower:string;estimatedPeakUsers:number|null};
+  surveys?: {id:string;checkKey:string;finding:string;note:string;version:number;reportedAt:string}[];
 };
 type JsonResult = {
   error?: string; principal?: Principal; organizations?: Organization[];
@@ -158,6 +159,9 @@ export default function OperationsConsole() {
   const [reviewDecision, setReviewDecision] = useState<PilotReviewState>('approved');
   const [reviewNote, setReviewNote] = useState('');
   const [savingReview, setSavingReview] = useState(false);
+  const [surveyTarget,setSurveyTarget]=useState<{siteId:string;organizationId:string;checkKey:string;finding:string;note:string;version:number}|null>(null);
+  const [savingSurvey,setSavingSurvey]=useState(false);
+
   const [siteForm, setSiteForm] = useState({
     name: '', addressText: '', region: '', countryCode: 'GH', latitude: '', longitude: '',
     siteKind:'unspecified',proposedBackhaul:'unknown',proposedPower:'unknown',estimatedPeakUsers:'',
@@ -372,6 +376,20 @@ export default function OperationsConsole() {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to register pilot site.');
     } finally { setSavingSite(false); }
+  }
+
+  async function submitSiteSurvey(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();
+    if(!surveyTarget||!selected||surveyTarget.organizationId!==selected.id||!canManagePilotSites)return;
+    const target=surveyTarget;
+    setSavingSurvey(true);setError('');setNotice('');
+    try{
+      await getJson('/api/console/organizations/'+encodeURIComponent(target.organizationId)+'/sites/'+encodeURIComponent(target.siteId)+'/survey',{
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({checkKey:target.checkKey,finding:target.finding,note:target.note,expectedVersion:target.version})
+      });
+      setSurveyTarget(null);await refreshPilotSites(target.organizationId);setNotice('Survey observation recorded. Network access remains disabled.');
+    }catch(cause){setError(cause instanceof Error?cause.message:'Unable to save survey.');}
+    finally{setSavingSurvey(false);}
   }
 
   function openSiteReview(site: PilotSite) {
@@ -841,6 +859,27 @@ export default function OperationsConsole() {
                                 <span>{site.feasibility.siteKind.replaceAll('_',' ')} · Backhaul: {site.feasibility.proposedBackhaul.replaceAll('_',' ')} · Power: {site.feasibility.proposedPower.replaceAll('_',' ')}</span>
                                 <span>Estimated peak users: {site.feasibility.estimatedPeakUsers ?? 'Not assessed'}</span>
                               </div>}
+                              <details className="console-site-review-history">
+                                <summary>Site survey · {(site.surveys??[]).filter(item=>item.finding==='reported_suitable').length}/6 reported suitable</summary>
+                                <p>Self-reported observations only; not installation approval.</p>
+                                {['host_permission','backhaul_feasibility','power_feasibility','rf_coverage','installation_safety','community_demand'].map(checkKey=>{
+                                  const prior=site.surveys?.find(item=>item.checkKey===checkKey);
+                                  return <div key={checkKey} className="console-site-review-note">
+                                    <strong>{checkKey.replaceAll('_',' ')} · {(prior?.finding??'not_assessed').replaceAll('_',' ')}</strong>
+                                    {prior&&<span>{prior.note} · v{prior.version}</span>}
+                                    {canManagePilotSites&&site.approvalStatus!=='suspended'&&<button type="button" className="console-small-button" disabled={savingSurvey||!principal.recentlyAuthenticated} onClick={()=>setSurveyTarget({siteId:site.id,organizationId:site.organizationId,checkKey,finding:prior?.finding??'not_assessed',note:prior?.note??'',version:prior?.version??0})}>Record observation</button>}
+                                  </div>;
+                                })}
+                                {surveyTarget?.siteId===site.id&&surveyTarget.organizationId===selected.id&&<form className="console-pilot-form" onSubmit={submitSiteSurvey}>
+                                  <h4>{surveyTarget.checkKey.replaceAll('_',' ')}</h4>
+                                  <label>Finding<select value={surveyTarget.finding} onChange={event=>setSurveyTarget(old=>old?{...old,finding:event.target.value}:null)}>
+                                    <option value="not_assessed">Not assessed</option><option value="reported_suitable">Reported suitable</option><option value="reported_blocked">Reported blocked</option>
+                                  </select></label>
+                                  <label>Observation (no credentials)<input required minLength={15} maxLength={500} value={surveyTarget.note} onChange={event=>setSurveyTarget(old=>old?{...old,note:event.target.value}:null)}/></label>
+                                  <button className="console-action" disabled={savingSurvey||!principal.recentlyAuthenticated}>Save observation</button>
+                                  <button type="button" className="console-small-button" disabled={savingSurvey} onClick={()=>setSurveyTarget(null)}>Cancel</button>
+                                </form>}
+                              </details>
                               {site.reviewedAt && <div className="console-site-review-note">
                                 <strong>Latest field-survey review · {new Date(site.reviewedAt).toLocaleDateString()}</strong>
                                 <span>{site.reviewNote}</span>

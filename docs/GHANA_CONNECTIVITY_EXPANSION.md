@@ -50,3 +50,5 @@ The network planner also estimates continuous loads, daily energy, nominal batte
 ## Proposed site feasibility records
 
 Migration 0032 extends the existing partner-scoped pilot registration with site classification, proposed backhaul and power technology, and estimated peak users. Existing sites remain unspecified, unknown or unassessed. The initial proposal and audit event are written together; only the existing authorized console administrators can propose sites. These are not measured survey results or contractual approvals, and no service is activated. A future reviewed survey and commissioning workflow must verify and revise the proposal.
+
+Migration 0033 adds append-only, versioned site survey observations for host permission, backhaul, power, RF coverage, installation safety and community demand. Organization administrators submit findings and viewers read their own organization via existing session-bound RLS. All findings remain self-reported; no change to service activation gates.

@@ -1,3 +1,4 @@
+import { renderSiteSurvey, type SiteSurvey, type SurveyRow } from './site-surveys';
 import { getDatabase, withTransaction } from './database';
 import { currentCustomer } from './customer-auth';
 import {
@@ -38,6 +39,7 @@ export type PilotSite = {
   reviewedAt: string | null; reviewNote: string | null;
   reviewVersion: number; reviewHistory: PilotSiteReview[];
   feasibility: ReturnType<typeof validateSiteFeasibility>;
+  surveys: SiteSurvey[];
 };
 
 type SiteRow = {
@@ -70,7 +72,7 @@ function gateway(
     fieldChecks,checklistReview,hardware,labKeyProof,
   };
 }
-function site(row: SiteRow, gateways: PilotGateway[] = [], reviewHistory: PilotSiteReview[] = []): PilotSite {
+function site(row: SiteRow, gateways: PilotGateway[] = [], reviewHistory: PilotSiteReview[] = [], surveys: SiteSurvey[] = []): PilotSite {
   return {
     id: row.id, organizationId: row.partner_organization_id,
     name: row.name, addressText: row.address_text,
@@ -81,7 +83,7 @@ function site(row: SiteRow, gateways: PilotGateway[] = [], reviewHistory: PilotS
     createdAt: row.created_at.toISOString(), gateways,
     reviewedAt: row.reviewed_at?.toISOString() ?? null,
     reviewNote: row.review_note, reviewVersion: row.review_version,
-    reviewHistory,
+    reviewHistory,surveys,
     feasibility:{siteKind:row.site_kind,proposedBackhaul:row.proposed_backhaul,proposedPower:row.proposed_power,estimatedPeakUsers:row.estimated_peak_users},
   };
 }
@@ -207,7 +209,11 @@ export async function listPilotSites(
       });
       bySiteReviews.set(entry.site_id,items);
     }
-    return sites.rows.map(row => site(row,bySite.get(row.id) ?? [],bySiteReviews.get(row.id) ?? []));
+    const observations=await db.query<SurveyRow>(`SELECT DISTINCT ON(site_id,check_key) id,site_id,check_key,finding,note,version,created_at
+      FROM site_survey_events WHERE organization_id=$1 ORDER BY site_id,check_key,version DESC`,[organizationId]);
+    const bySiteSurveys=new Map<string,SiteSurvey[]>();
+    for(const row of observations.rows){const items=bySiteSurveys.get(row.site_id)??[];items.push(renderSiteSurvey(row));bySiteSurveys.set(row.site_id,items);}
+    return sites.rows.map(row => site(row,bySite.get(row.id) ?? [],bySiteReviews.get(row.id) ?? [],bySiteSurveys.get(row.id)??[]));
   };
   if (principal.platformAdmin || !process.env.LWC_TENANT_READER_ROLE) {
     return work(getDatabase());
