@@ -73,3 +73,24 @@ export function validateProposedGateway(input: Record<string,unknown>) {
   }
   return { nasId, publicLabel, gatewayType: 'mikrotik' as const };
 }
+
+export const SITE_KINDS = ['unspecified','rural_community','market','school','health_facility','worship','event','business','transit','other'] as const;
+export const BACKHAUL_KINDS = ['unknown','satellite','fibre','fixed_wireless','mobile','hybrid'] as const;
+export const POWER_KINDS = ['unknown','grid','solar_battery','grid_battery','hybrid'] as const;
+
+function proposalChoice<T extends string>(raw:unknown,choices:readonly T[],fallback:T,label:string):T {
+  if(raw===undefined)return fallback;
+  if(typeof raw!=='string'||!choices.includes(raw as T))throw new InputError('Choose a valid '+label+'.');
+  return raw as T;
+}
+export function validateSiteFeasibility(input:Record<string,unknown>){
+  const peak=input.estimatedPeakUsers;
+  if(peak!==undefined&&peak!==null&&(typeof peak!=='number'||!Number.isSafeInteger(peak)||peak<1||peak>10000))
+    throw new InputError('Estimated peak users must be a whole number from 1 to 10000.');
+  return {
+    siteKind:proposalChoice(input.siteKind,SITE_KINDS,'unspecified','site type'),
+    proposedBackhaul:proposalChoice(input.proposedBackhaul,BACKHAUL_KINDS,'unknown','backhaul'),
+    proposedPower:proposalChoice(input.proposedPower,POWER_KINDS,'unknown','power source'),
+    estimatedPeakUsers:typeof peak==='number'?peak:null,
+  };
+}

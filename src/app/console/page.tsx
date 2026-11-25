@@ -91,6 +91,7 @@ type PilotSite = {
   approvalStatus: PilotReviewState; createdAt: string; gateways: PilotGateway[];
   reviewedAt: string | null; reviewNote: string | null; reviewVersion: number;
   reviewHistory: SiteReviewEvent[];
+  feasibility?: {siteKind:string;proposedBackhaul:string;proposedPower:string;estimatedPeakUsers:number|null};
 };
 type JsonResult = {
   error?: string; principal?: Principal; organizations?: Organization[];
@@ -159,6 +160,7 @@ export default function OperationsConsole() {
   const [savingReview, setSavingReview] = useState(false);
   const [siteForm, setSiteForm] = useState({
     name: '', addressText: '', region: '', countryCode: 'GH', latitude: '', longitude: '',
+    siteKind:'unspecified',proposedBackhaul:'unknown',proposedPower:'unknown',estimatedPeakUsers:'',
   });
   const [gatewayForm, setGatewayForm] = useState({ siteId: '', nasId: '', publicLabel: '' });
   const [organizationForm, setOrganizationForm] = useState(initialOrganization);
@@ -357,6 +359,7 @@ export default function OperationsConsole() {
     try {
       const data = {
         ...siteForm,
+        estimatedPeakUsers:siteForm.estimatedPeakUsers===''?null:Number(siteForm.estimatedPeakUsers),
         latitude: siteForm.latitude === '' ? null : Number(siteForm.latitude),
         longitude: siteForm.longitude === '' ? null : Number(siteForm.longitude),
       };
@@ -364,7 +367,7 @@ export default function OperationsConsole() {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
       });
       await refreshPilotSites(selected.id);
-      setSiteForm({ name: '', addressText: '', region: '', countryCode: 'GH', latitude: '', longitude: '' });
+      setSiteForm({ name: '', addressText: '', region: '', countryCode: 'GH', latitude: '', longitude: '', siteKind:'unspecified',proposedBackhaul:'unknown',proposedPower:'unknown',estimatedPeakUsers:'' });
       setNotice((response.site?.name ?? 'Pilot site') + ' registered as pending. No Wi-Fi service was activated.');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to register pilot site.');
@@ -833,6 +836,11 @@ export default function OperationsConsole() {
                               {site.latitude !== null && site.longitude !== null && (
                                 <small>Coordinates: {site.latitude.toFixed(6)}, {site.longitude.toFixed(6)}</small>
                               )}
+                              {site.feasibility && <div className="console-site-review-note">
+                                <strong>Proposed feasibility · unverified</strong>
+                                <span>{site.feasibility.siteKind.replaceAll('_',' ')} · Backhaul: {site.feasibility.proposedBackhaul.replaceAll('_',' ')} · Power: {site.feasibility.proposedPower.replaceAll('_',' ')}</span>
+                                <span>Estimated peak users: {site.feasibility.estimatedPeakUsers ?? 'Not assessed'}</span>
+                              </div>}
                               {site.reviewedAt && <div className="console-site-review-note">
                                 <strong>Latest field-survey review · {new Date(site.reviewedAt).toLocaleDateString()}</strong>
                                 <span>{site.reviewNote}</span>
@@ -935,6 +943,17 @@ export default function OperationsConsole() {
                               <label>Street address<input required minLength={8} maxLength={500} value={siteForm.addressText}
                                 placeholder="Full location and nearby landmark"
                                 onChange={event => setSiteForm(old => ({...old,addressText:event.target.value}))}/></label>
+                              <label>Site type<select value={siteForm.siteKind} onChange={event=>setSiteForm(old=>({...old,siteKind:event.target.value}))}>
+                                {['unspecified','rural_community','market','school','health_facility','worship','event','business','transit','other'].map(v=><option key={v} value={v}>{v.replaceAll('_',' ')}</option>)}
+                              </select></label>
+                              <label>Proposed backhaul<select value={siteForm.proposedBackhaul} onChange={event=>setSiteForm(old=>({...old,proposedBackhaul:event.target.value}))}>
+                                {['unknown','satellite','fibre','fixed_wireless','mobile','hybrid'].map(v=><option key={v} value={v}>{v.replaceAll('_',' ')}</option>)}
+                              </select></label>
+                              <label>Proposed power<select value={siteForm.proposedPower} onChange={event=>setSiteForm(old=>({...old,proposedPower:event.target.value}))}>
+                                {['unknown','grid','solar_battery','grid_battery','hybrid'].map(v=><option key={v} value={v}>{v.replaceAll('_',' ')}</option>)}
+                              </select></label>
+                              <label>Estimated peak users (optional)<input type="number" min={1} max={10000} step={1} value={siteForm.estimatedPeakUsers}
+                                onChange={event=>setSiteForm(old=>({...old,estimatedPeakUsers:event.target.value}))}/></label>
                               <label>Latitude (optional)<input type="number" step="any" min={-90} max={90}
                                 value={siteForm.latitude} placeholder="5.6037"
                                 onChange={event => setSiteForm(old => ({...old,latitude:event.target.value}))}/></label>

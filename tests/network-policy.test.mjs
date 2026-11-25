@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validatePilotSite, validateProposedGateway, validatePilotSiteReview } from '../src/lib/network-policy.ts';
+import { validatePilotSite, validateProposedGateway, validatePilotSiteReview, validateSiteFeasibility } from '../src/lib/network-policy.ts';
 
 test('pilot site registration validates exact location and starts pending', () => {
   const input = { name:' Accra Central  ',addressText:' 19 Independence Avenue, Accra ',
@@ -80,4 +80,12 @@ test('site review decisions reject unsafe transitions and hidden characters', ()
       expectedStatus:'pending',status:'approved',note:reason+control,
     }),/printable/);
   }
+});
+
+
+test('site feasibility preserves proposed inputs without approving any service',()=>{
+  assert.deepEqual(validateSiteFeasibility({}),{siteKind:'unspecified',proposedBackhaul:'unknown',proposedPower:'unknown',estimatedPeakUsers:null});
+  assert.deepEqual(validateSiteFeasibility({siteKind:'rural_community',proposedBackhaul:'satellite',proposedPower:'solar_battery',estimatedPeakUsers:250,networkActivated:true}),{siteKind:'rural_community',proposedBackhaul:'satellite',proposedPower:'solar_battery',estimatedPeakUsers:250});
+  for(const bad of [{siteKind:'invalid'},{proposedBackhaul:'verified'},{proposedPower:'active'},{estimatedPeakUsers:'250'},{estimatedPeakUsers:0},{estimatedPeakUsers:10001},{estimatedPeakUsers:1.5},{estimatedPeakUsers:NaN}])
+    assert.throws(()=>validateSiteFeasibility(bad));
 });

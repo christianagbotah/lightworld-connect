@@ -46,3 +46,7 @@ by this document.
 ## Power feasibility
 
 The network planner also estimates continuous loads, daily energy, nominal battery Wh/Ah for a chosen backup duration, and daily-energy solar array watts under explicit efficiency and sun-hour assumptions. This is not a certified electrical design: seasonal weather, surge, recharge after outages, grounding, wiring, protection and battery chemistry require field engineering.
+
+## Proposed site feasibility records
+
+Migration 0032 extends the existing partner-scoped pilot registration with site classification, proposed backhaul and power technology, and estimated peak users. Existing sites remain unspecified, unknown or unassessed. The initial proposal and audit event are written together; only the existing authorized console administrators can propose sites. These are not measured survey results or contractual approvals, and no service is activated. A future reviewed survey and commissioning workflow must verify and revise the proposal.

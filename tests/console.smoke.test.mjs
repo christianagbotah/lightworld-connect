@@ -468,6 +468,7 @@ test('console roles prevent self-escalation, cross-partner access and live activ
       addressText:'23 Independence Avenue, Accra, Ghana',
       region:'Greater Accra',countryCode:'GH',
       latitude:5.5571001,longitude:-0.1922001,
+      siteKind:'market',proposedBackhaul:'fibre',proposedPower:'grid_battery',estimatedPeakUsers:250,
       approvalStatus:'approved',status:'active',networkActivated:true,
     };
     assert.equal((await request(sitesPath(orgOne))).status,401);
@@ -496,6 +497,7 @@ test('console roles prevent self-escalation, cross-partner access and live activ
     assert.equal(siteCreated.body.site.approvalStatus,'pending');
     assert.equal(siteCreated.body.site.organizationId,orgOne);
     assert.equal(siteCreated.body.site.latitude,firstSiteData.latitude);
+    assert.deepEqual(siteCreated.body.site.feasibility,{siteKind:'market',proposedBackhaul:'fibre',proposedPower:'grid_battery',estimatedPeakUsers:250});
     assert.equal(siteCreated.body.live,false);
     assert.equal(siteCreated.body.networkActivated,false);
     const siteOne=siteCreated.body.site.id;
@@ -513,6 +515,8 @@ test('console roles prevent self-escalation, cross-partner access and live activ
     assert.equal(listViewer.body.sites.length,2);
     assert.equal(listViewer.body.sites.every(s=>s.organizationId===orgOne),true);
     assert.equal(listViewer.body.sites.every(s=>s.approvalStatus==='pending'),true);
+    assert.deepEqual(listViewer.body.sites.find(s=>s.id===siteOne).feasibility,siteCreated.body.site.feasibility);
+    assert.equal(anotherSite.body.site.feasibility.estimatedPeakUsers,null);
     assert.equal(listViewer.body.live,false);
     const emptyOtherOrg=await request(sitesPath(orgTwo),{cookie:admin.cookie});
     assert.equal(emptyOtherOrg.status,200);

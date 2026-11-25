@@ -5,7 +5,7 @@ import {
 } from './console-access';
 import { withTenantReader } from './tenant-reader';
 import { InputError } from './auth-policy';
-import { validatePilotSite, validateProposedGateway, validatePilotSiteReview } from './network-policy';
+import { validatePilotSite, validateProposedGateway, validatePilotSiteReview, validateSiteFeasibility } from './network-policy';
 import { renderGatewayFieldCheck, type GatewayFieldCheck, type GatewayFieldCheckRow } from './gateway-field-reports';
 import { checklistEvidenceHash } from './gateway-checklist-policy';
 import { renderGatewayChecklistReview, type GatewayChecklistReview } from './gateway-checklist-reviews';
@@ -37,6 +37,7 @@ export type PilotSite = {
   createdAt: string; gateways: PilotGateway[];
   reviewedAt: string | null; reviewNote: string | null;
   reviewVersion: number; reviewHistory: PilotSiteReview[];
+  feasibility: ReturnType<typeof validateSiteFeasibility>;
 };
 
 type SiteRow = {
@@ -44,12 +45,16 @@ type SiteRow = {
   region: string; country_code: string; geolat: string | null; geolong: string | null;
   approval_status: 'pending' | 'approved' | 'suspended'; created_at: Date;
   reviewed_at: Date | null; review_note: string | null; review_version: number;
+  site_kind: ReturnType<typeof validateSiteFeasibility>['siteKind'];
+  proposed_backhaul: ReturnType<typeof validateSiteFeasibility>['proposedBackhaul'];
+  proposed_power: ReturnType<typeof validateSiteFeasibility>['proposedPower'];
+  estimated_peak_users: number | null;
 };
 type GatewayRow = {
   id: string; site_id: string; radius_nas_id: string; gateway_type: 'mikrotik';
   public_label: string | null; status: 'proposed'; created_at: Date;
 };
-const SITE_FIELDS = 'id,partner_organization_id,name,address_text,region,country_code,geolat,geolong,approval_status,created_at,reviewed_at,review_note,review_version';
+const SITE_FIELDS = 'id,partner_organization_id,name,address_text,region,country_code,geolat,geolong,approval_status,created_at,reviewed_at,review_note,review_version,site_kind,proposed_backhaul,proposed_power,estimated_peak_users';
 const GATEWAY_FIELDS = 'id,site_id,radius_nas_id,gateway_type,public_label,status,created_at';
 
 function gateway(
@@ -77,6 +82,7 @@ function site(row: SiteRow, gateways: PilotGateway[] = [], reviewHistory: PilotS
     reviewedAt: row.reviewed_at?.toISOString() ?? null,
     reviewNote: row.review_note, reviewVersion: row.review_version,
     reviewHistory,
+    feasibility:{siteKind:row.site_kind,proposedBackhaul:row.proposed_backhaul,proposedPower:row.proposed_power,estimatedPeakUsers:row.estimated_peak_users},
   };
 }
 function requireOrganizationRole(principal: ConsolePrincipal, organizationId: string): void {
@@ -280,6 +286,7 @@ export async function createPilotSite(
     throw new InputError('Only organization administrators can prepare pilot sites.',403);
   }
   const input = validatePilotSite(payload);
+  const feasibility = validateSiteFeasibility(payload);
   return withTransaction(async (db) => {
     const org = await db.query(
       "SELECT id,status FROM organizations WHERE id=$1 AND kind IN ('partner','enterprise') FOR UPDATE",
@@ -296,16 +303,16 @@ export async function createPilotSite(
     }
     const inserted = await db.query<SiteRow>(
       `INSERT INTO sites(partner_organization_id,name,address_text,region,country_code,
-       geolat,geolong,approval_status)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,'pending')
+       geolat,geolong,approval_status,site_kind,proposed_backhaul,proposed_power,estimated_peak_users)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,'pending',$8,$9,$10,$11)
        RETURNING ${SITE_FIELDS}`,
       [organizationId,input.name,input.addressText,input.region,input.countryCode,
-        input.latitude,input.longitude],
+        input.latitude,input.longitude,feasibility.siteKind,feasibility.proposedBackhaul,feasibility.proposedPower,feasibility.estimatedPeakUsers],
     );
     const row = inserted.rows[0];
     await db.query(
       "INSERT INTO audit_events(actor_id,organization_id,action,entity_type,entity_id,metadata) VALUES ($1,$2,'console.site.propose','site',$3,$4::jsonb)",
-      [principal.customerId,organizationId,row.id,JSON.stringify({ approvalStatus:'pending',countryCode:input.countryCode })],
+      [principal.customerId,organizationId,row.id,JSON.stringify({ approvalStatus:'pending',countryCode:input.countryCode,feasibility })],
     );
     return site(row);
   });
