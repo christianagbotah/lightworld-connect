@@ -1,0 +1,121 @@
+import { expect, test } from '@playwright/test';
+
+function protectedWrites(page) {
+  const requests = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith('/api/') && !['GET', 'HEAD', 'OPTIONS'].includes(request.method()))
+      requests.push(request.method() + ' ' + url.pathname);
+  });
+  return requests;
+}
+
+test('responsive storefront renders without horizontal overflow and filters sample plans', async ({ page }, info) => {
+  const pageErrors=[];
+  page.on('pageerror',error=>pageErrors.push(error.message));
+  await page.goto('/');
+  await expect(page.getByRole('heading',{name:/Your internet/i})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Install web preview'})).toBeVisible();
+  const cards=page.locator('.plan-grid article');
+  await expect(cards).toHaveCount(6);
+  const filters=page.getByRole('group',{name:'Filter demo plans'});
+  await filters.getByRole('button',{name:'Wi-Fi',exact:true}).click();
+  await expect(cards).toHaveCount(3);
+  await filters.getByRole('button',{name:'eSIM',exact:true}).click();
+  await expect(cards).toHaveCount(3);
+  await expect(cards.filter({hasText:'eSIM Pro'})).toHaveCount(1);
+  await filters.getByRole('button',{name:'All plans'}).click();
+  await expect(cards).toHaveCount(6);
+  for (const width of info.project.name==='android-chromium'?[360,393,412]:[1024,1280]) {
+    await page.setViewportSize({width,height:780});
+    const sizes=await page.evaluate(()=>({
+      doc:document.documentElement.scrollWidth,
+      viewport:document.documentElement.clientWidth,
+      body:document.body.scrollWidth,
+    }));
+    expect(sizes.doc,`document overflow at ${width}px`).toBeLessThanOrEqual(sizes.viewport+2);
+    expect(sizes.body,`body overflow at ${width}px`).toBeLessThanOrEqual(sizes.viewport+2);
+  }
+  expect(pageErrors).toEqual([]);
+});
+
+test('browser-only Wi-Fi checkout calculates ₵ amounts and never posts an order', async ({page})=>{
+  const writes=protectedWrites(page);
+  await page.goto('/');
+  const card=page.locator('.plan-card').filter({hasText:'Quick Connect'});
+  await card.getByRole('button',{name:/Simulate purchase/}).click();
+  const modal=page.getByRole('dialog',{name:'Quick Connect'});
+  await expect(modal).toBeVisible();
+  await expect(modal.getByRole('button',{name:'Close dialog'})).toBeFocused();
+  await modal.getByRole('button',{name:'Increase quantity'}).click();
+  await modal.getByLabel('Illustrative hotspot').selectOption('pilot-accra-b');
+  await modal.getByRole('button',{name:/Preview checkout — no payment/}).click();
+  const receipt=modal.getByRole('status',{name:'Illustrative checkout outcome'});
+  await expect(receipt).toBeVisible();
+  for (const phrase of ['₵5.00','Accra pilot · Site B','NOT PAID OR ACTIVATED','No money charged','No account or order created'])
+    await expect(receipt).toContainText(phrase);
+  await expect(modal.getByText('Saving quotes to a customer', {exact:false})).toBeVisible();
+  await modal.getByRole('button',{name:'Increase quantity'}).click();
+  await expect(receipt).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(modal).toHaveCount(0);
+  await expect(card.getByRole('button',{name:/Simulate purchase/})).toBeFocused();
+  expect(writes).toEqual([]);
+});
+
+test('eSIM preview respects quantity cap and creates no activation',async({page})=>{
+  const writes=protectedWrites(page);
+  await page.goto('/');
+  await page.locator('.plan-card').filter({hasText:'eSIM Starter'})
+    .getByRole('button',{name:/Simulate purchase/}).click();
+  const modal=page.getByRole('dialog',{name:'eSIM Starter'});
+  await expect(modal.getByLabel('Illustrative hotspot')).toHaveCount(0);
+  const plus=modal.getByRole('button',{name:'Increase quantity'});
+  for(let i=0;i<4;i++) await plus.click();
+  await expect(plus).toBeDisabled();
+  await modal.getByRole('button',{name:/Preview checkout — no payment/}).click();
+  const receipt=modal.getByRole('status',{name:'Illustrative checkout outcome'});
+  await expect(receipt).toContainText('₵175.00');
+  await expect(receipt).toContainText('eSIM profile issued');
+  await expect(receipt).not.toContainText('Proposed hotspot');
+  expect(writes).toEqual([]);
+});
+
+test('Wi-Fi captive portal is demonstrative, not an actual router or entitlement',async({page})=>{
+  const writes=protectedWrites(page);
+  await page.goto('/portal');
+  await expect(page.getByRole('heading',{name:'Welcome to a smarter connection.'})).toBeVisible();
+  await expect(page.getByText('This page is not linked to a router.',{exact:false})).toBeVisible();
+  await page.getByRole('button',{name:'Preview authorization'}).click();
+  await expect(page.getByRole('status')).toContainText('no network access was granted');
+  await page.getByRole('radio',{name:'Workweek'}).check();
+  await expect(page.getByRole('button',{name:'Preview authorization'})).toBeEnabled();
+  await expect(page.getByRole('status')).toHaveCount(0);
+  expect(writes).toEqual([]);
+});
+
+test('account API is blocked, PWA installed mode metadata valid, offline page nonpersonal',async({page,context})=>{
+  expect((await page.request.get('/api/account')).status()).toBe(503);
+  await page.goto('/account');
+  await expect(page.getByRole('heading',{name:'Customer access is not open yet'})).toBeVisible();
+  await expect(page.getByText('Public account registration',{exact:false})).toBeVisible();
+  const manifest=await page.request.get('/manifest.webmanifest');
+  expect(manifest.status()).toBe(200);
+  const data=await manifest.json();
+  expect(data.name).toContain('Development Preview');
+  expect(data.display).toBe('standalone');
+  expect(data.icons.some(item=>item.purpose==='maskable')).toBe(true);
+  await page.goto('/');
+  await page.evaluate(async()=>{
+    if(!('serviceWorker' in navigator)) throw new Error('Service worker unsupported');
+    await navigator.serviceWorker.ready;
+  });
+  await page.reload();
+  await expect(page.getByRole('heading',{name:/Your internet/i})).toBeVisible();
+  await context.setOffline(true);
+  try {
+    await page.reload({waitUntil:'domcontentloaded'});
+    await expect(page.getByRole('heading',{name:"You're offline"})).toBeVisible();
+    await expect(page.getByText('No private account details',{exact:false})).toBeVisible();
+  }finally{await context.setOffline(false);}
+});

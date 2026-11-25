@@ -446,3 +446,13 @@ fails closed until external credentials and off-VPS recovery password
 custody are configured. The offsite timer is **disabled by default**.
 Account access and live telecom/payment functionality remain disabled.
 See [SMTP and offsite recovery runbook](docs/SMTP_OFFSITE_RECOVERY_GATES_2026-11-25.md).
+
+### Automated desktop and Android-sized browser UAT
+
+GitHub now runs real Chromium browser tests for sample plan filters,
+fully browser-only ₵ checkout, captive portal, the restricted account
+page, the installable PWA's offline fallback, keyboard focus and
+mobile horizontal overflow. These checks gate development-only releases
+alongside unit/build and PostgreSQL integration tests. No Chromium
+installation or extra deployment directory is needed on the VPS.
+See [browser UAT runbook](docs/CHROMIUM_BROWSER_E2E_2026-11-25.md).

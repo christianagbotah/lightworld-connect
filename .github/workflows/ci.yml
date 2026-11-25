@@ -136,9 +136,43 @@ jobs:
           SMOKE_BASE_URL=http://127.0.0.1:3100 node --test tests/http.smoke.test.mjs tests/email-security.smoke.test.mjs tests/demo-quotes.smoke.test.mjs tests/console.smoke.test.mjs tests/sessions.smoke.test.mjs tests/sandbox-payments.smoke.test.mjs tests/lab-wifi-accounting.smoke.test.mjs tests/radius-accounting-preview.smoke.test.mjs
           node scripts/reconcile-sandbox-test-ledger.mjs
 
+  browser-e2e:
+    name: Browser E2E — desktop and Android viewport
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXT_PUBLIC_DEMO_MODE: 'true'
+      # Browser UAT is strictly an account-less / provider-less web demo.
+      SMTP_ENABLED: 'no'
+      PAYMENT_SANDBOX_ENABLED: 'no'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Install Chromium on CI only (no VPS browser dependency)
+        run: npx playwright install --with-deps chromium
+      - name: Compile isolated demo standalone server
+        run: npm run build
+      - name: Test real browser checkout, captive portal, PWA and mobile layouts
+        run: npm run test:browser
+      - name: Keep failure traces for debugging
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lightworld-connect-browser-regressions-${{ github.sha }}
+          path: |
+            test-results/browser
+            playwright-report
+          if-no-files-found: ignore
+          retention-days: 5
+
   github-development-prerelease:
     name: Publish GitHub development-only prerelease
-    needs: [quality, auth-integration]
+    needs: [quality, auth-integration, browser-e2e]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 10

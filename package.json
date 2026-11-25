@@ -8,6 +8,7 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/*.test.mjs",
+    "test:browser": "playwright test",
     "db:migrate": "node db/migrate.mjs",
     "admin:bootstrap": "node scripts/bootstrap-platform-admin.mjs",
     "admin:revoke": "node scripts/revoke-platform-admin.mjs",
@@ -24,6 +25,7 @@
     "zod": "^4.1.0"
   },
   "devDependencies": {
+    "@playwright/test": "1.56.1",
     "@types/node": "^22.0.0",
     "@types/nodemailer": "^7.0.12",
     "@types/pg": "^8.23.1",

@@ -9,7 +9,7 @@
 - [x] Provider adapter interfaces.
 - [x] Initial PostgreSQL schema.
 - [x] Automated unit checks, PostgreSQL migration/transaction regression and HTTP auth integration in GitHub Actions CI.
-- [ ] End-to-end browser regression tests.
+- [x] Desktop Chromium and Android-sized Chromium end-to-end regression gates for storefront, browser-only checkout, captive portal, offline PWA and restricted accounts (GitHub CI; physical-device acceptance remains pending).
 
 ## 1. Real platform foundation
 - [x] Customer email registration, password hashing, account profile and revocable sessions.
