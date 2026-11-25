@@ -31,7 +31,7 @@ jobs:
             name="lightworld-connect-development-demo-only-${sha:0:12}.tar.gz"
             gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$root/downloads" --pattern "$name" --pattern "$name.sha256" --pattern "$name.manifest.json"
             node ops/ci-artifact.mjs verify "$root/downloads/$name" "$sha"
-            python3 ops/safe-runtime-extract.py "$root/downloads/$name" "$sha" "$root/releases/$sha" 
+            python3 ops/stage-runtime.py "$root/downloads/$name" "$sha" "$root/releases" 2 
           done
       - name: Rehearse atomic selection, startup and rollback on isolated runner
         shell: bash
