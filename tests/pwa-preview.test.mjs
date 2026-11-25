@@ -44,14 +44,14 @@ test('service worker caches only public offline screen and never handles APIs or
   };
   const caches = {
     open: async (name) => {
-      assert.equal(name, 'lwc-preview-offline-v1');
+      assert.equal(name, 'lwc-preview-offline-v2');
       return {
         add: async (request) => { cached.push(request.url); },
         match: async (url) => url === '/offline.html' ? offline : undefined,
       };
     },
-    keys: async () => ['lwc-preview-offline-v0', 'lwc-preview-offline-v1', 'unrelated-cache'],
-    delete: async (key) => { assert.equal(key, 'lwc-preview-offline-v0'); return true; },
+    keys: async () => ['lwc-preview-offline-v1', 'lwc-preview-offline-v2', 'unrelated-cache'],
+    delete: async (key) => { assert.equal(key, 'lwc-preview-offline-v1'); return true; },
   };
   class RequestFixture {
     constructor(url, options) { this.url=url; this.cache=options?.cache; }
@@ -59,7 +59,8 @@ test('service worker caches only public offline screen and never handles APIs or
   runInNewContext(read('public/sw.js'), {
     self: worker, caches, Request: RequestFixture, URL,
     Response: { error: () => ({ status: 0 }) },
-    fetch: async (request) => {
+    fetch: async (request, options) => {
+      assert.equal(options?.cache, 'no-store', 'offline handling must bypass browser HTTP cache');
       networkRequests.push(request.url);
       if (!connected) throw new Error('offline');
       return { status: 200, body: 'Live network response' };

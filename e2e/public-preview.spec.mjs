@@ -113,7 +113,7 @@ test('account API is blocked, PWA installed mode metadata valid, offline page no
   await page.reload();
   await expect(page.getByRole('heading',{name:/Your internet/i})).toBeVisible();
   const preflight=await page.evaluate(async()=>{
-    const cache=await caches.open('lwc-preview-offline-v1');
+    const cache=await caches.open('lwc-preview-offline-v2');
     return {
       controlled: Boolean(navigator.serviceWorker.controller),
       cached: Boolean(await cache.match('/offline.html')),
@@ -123,14 +123,9 @@ test('account API is blocked, PWA installed mode metadata valid, offline page no
   expect(preflight.cached, 'generic offline page must be precached').toBe(true);
   await context.setOffline(true);
   try {
-    await page.reload({waitUntil:'domcontentloaded'});
-    const snapshot=await page.evaluate(()=>({
-      url:location.href,
-      title:document.title,
-      heading:document.querySelector('h1')?.textContent,
-      controlled:Boolean(navigator.serviceWorker?.controller),
-    })).catch(()=>({error:'browser returned network error document'}));
-    console.log('offline navigation diagnostics:',JSON.stringify(snapshot));
+    // Use a previously unvisited URL to prevent Chromium's HTTP disk cache
+    // from concealing an offline navigation. The SW must serve its fallback.
+    await page.goto('/?offline-probe=1', {waitUntil:'domcontentloaded'});
     await expect(page.getByRole('heading',{name:"You're offline"})).toBeVisible();
     await expect(page.getByText('No private account details',{exact:false})).toBeVisible();
   }finally{await context.setOffline(false);}

@@ -61,3 +61,20 @@ safe areas on physical notches, offline transitions, keyboard sizes and
 real touch interaction remain real-device acceptance gates.
 Native **APK / AAB / iOS IPA** creation and telecom service approval
 are separate project milestones.
+
+## First real Chromium findings
+
+The first full job exposed an actual **370px document width at a 360px
+Android viewport**. The decorative hero glow had a fixed 380px width;
+it now uses a container-bounded width. Browser tests confirm the layout
+no longer overflows at 360, 393 or 412px.
+
+The initial offline test revisited the cached homepage even though the
+service worker was active and the generic fallback had been precached.
+The worker now explicitly uses `fetch(request, {cache:'no-store'})`
+for same-origin document navigation, and an updated offline cache
+version (`lwc-preview-offline-v2`) retires earlier cache entries.
+The browser test now uses an uncached unique navigation URL while the
+browser is disconnected; unit tests enforce that the worker bypasses
+ordinary HTTP cache. These protections must pass actual Chromium CI
+before releasing the change.

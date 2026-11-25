@@ -3,7 +3,7 @@
  * The only cached resource is the intentionally public, static offline page.
  */
 'use strict';
-const OFFLINE_CACHE = 'lwc-preview-offline-v1';
+const OFFLINE_CACHE = 'lwc-preview-offline-v2';
 const OFFLINE_URL = '/offline.html';
 
 self.addEventListener('install', (event) => {
@@ -33,7 +33,9 @@ self.addEventListener('fetch', (event) => {
   // Every online navigation goes directly to the network; it is NEVER saved.
   // On a network failure, use only the generic, non-personal offline screen.
   event.respondWith(
-    fetch(request).catch(async () => {
+    // Explicitly bypass the HTTP cache. A previously visited static page
+    // must not be mistaken for fresh network access during an outage.
+    fetch(request, { cache: 'no-store' }).catch(async () => {
       const cache = await caches.open(OFFLINE_CACHE);
       return (await cache.match(OFFLINE_URL)) || Response.error();
     })
