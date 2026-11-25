@@ -40,15 +40,18 @@ export default function ConnectDashboard() {
   const filteredPlans = useMemo(() => plans.filter((p) => filter === 'all' || p.channel === filter), [filter]);
   const modalRef = useRef<HTMLDivElement>(null);
   const modalCloseRef = useRef<HTMLButtonElement>(null);
+  const checkoutGeneration = useRef(0);
 
   useEffect(() => {
     if (!selected) return;
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     modalCloseRef.current?.focus();
     const handleKeys = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
-        setSelected(null);
+        closeCheckout();
         return;
       }
       if (event.key !== 'Tab') return;
@@ -58,10 +61,11 @@ export default function ConnectDashboard() {
       if (!controls.length) return;
       const first = controls[0];
       const last = controls[controls.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
+      const outside = !controls.includes(document.activeElement as HTMLElement);
+      if (event.shiftKey && (outside || document.activeElement === first)) {
         event.preventDefault();
         last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
+      } else if (!event.shiftKey && (outside || document.activeElement === last)) {
         event.preventDefault();
         first.focus();
       }
@@ -69,11 +73,30 @@ export default function ConnectDashboard() {
     document.addEventListener('keydown', handleKeys);
     return () => {
       document.removeEventListener('keydown', handleKeys);
-      previousFocus?.focus();
+      document.body.style.overflow = previousOverflow;
+      previousFocus?.focus({ preventScroll: true });
     };
   }, [selected]);
 
+  function closeCheckout() {
+    checkoutGeneration.current += 1;
+    setSelected(null);
+    setQuoteSaving(false);
+  }
+
+  function resetCheckoutSelection() {
+    checkoutGeneration.current += 1;
+    setResult(null);
+    setError('');
+    setQuoteKey(crypto.randomUUID());
+    setQuoteSaved(null);
+    setQuoteError('');
+    setQuoteSaving(false);
+  }
+
   function openCheckout(plan: Plan) {
+    checkoutGeneration.current += 1;
+    setQuoteSaving(false);
     setSelected(plan);
     setQuantity(1);
     setHotspotId(hotspots[0].id);
@@ -85,7 +108,8 @@ export default function ConnectDashboard() {
   }
 
   async function saveDemoQuote() {
-    if (!selected || !quoteKey) return;
+    if (!selected || !quoteKey || quoteSaving) return;
+    const generation = checkoutGeneration.current;
     setQuoteSaving(true);
     setQuoteSaved(null);
     setQuoteError('');
@@ -103,11 +127,12 @@ export default function ConnectDashboard() {
           ? 'Sign in to your customer account to save this selection.'
           : payload.error || 'Unable to save demo selection.');
       }
-      setQuoteSaved(payload.quote.id);
+      if (checkoutGeneration.current === generation) setQuoteSaved(payload.quote.id);
     } catch (cause) {
-      setQuoteError(cause instanceof Error ? cause.message : 'Unable to save demo selection.');
+      if (checkoutGeneration.current === generation)
+        setQuoteError(cause instanceof Error ? cause.message : 'Unable to save demo selection.');
     } finally {
-      setQuoteSaving(false);
+      if (checkoutGeneration.current === generation) setQuoteSaving(false);
     }
   }
 
@@ -296,24 +321,24 @@ export default function ConnectDashboard() {
       </footer>
 
       {selected ? (
-        <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target) setSelected(null); }}>
+        <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target) closeCheckout(); }}>
           <div ref={modalRef} className="modal-card" role="dialog" aria-modal="true" aria-labelledby="checkout-title">
             <div className="modal-header">
               <div><div className="kicker">Demo checkout</div><h2 id="checkout-title" style={{ fontSize: 26, letterSpacing: '-.8px', marginBottom: 3 }}>{selected.name}</h2><p style={{ fontSize: 12, color: '#9bb0c1', margin: 0 }}>No money will be collected or data activated.</p></div>
-              <button ref={modalCloseRef} className="icon-button" aria-label="Close dialog" onClick={() => setSelected(null)}><X size={19}/></button>
+              <button ref={modalCloseRef} className="icon-button" aria-label="Close dialog" onClick={closeCheckout}><X size={19}/></button>
             </div>
             <div className="modal-row">
               <span>Quantity</span>
               <div className="stepper">
-                <button aria-label="Decrease quantity" disabled={quantity === 1} onClick={() => { setQuantity((v) => Math.max(1, v - 1)); setResult(null); setQuoteKey(crypto.randomUUID()); setQuoteSaved(null); }}>−</button>
+                <button aria-label="Decrease quantity" disabled={quantity === 1 || quoteSaving} onClick={() => { setQuantity((v) => Math.max(1, v - 1)); resetCheckoutSelection(); }}>−</button>
                 <span>{quantity}</span>
-                <button aria-label="Increase quantity" disabled={quantity === 5} onClick={() => { setQuantity((v) => Math.min(5, v + 1)); setResult(null); setQuoteKey(crypto.randomUUID()); setQuoteSaved(null); }}>+</button>
+                <button aria-label="Increase quantity" disabled={quantity === 5 || quoteSaving} onClick={() => { setQuantity((v) => Math.min(5, v + 1)); resetCheckoutSelection(); }}>+</button>
               </div>
             </div>
             {selected.channel === 'wifi' ? (
               <div style={{ margin: '21px 0' }}>
                 <label className="field-label" htmlFor="sim-hotspot">Illustrative hotspot</label>
-                <select id="sim-hotspot" className="field-select" value={hotspotId} onChange={(e) => { setHotspotId(e.target.value); setResult(null); setQuoteKey(crypto.randomUUID()); setQuoteSaved(null); }}>
+                <select id="sim-hotspot" className="field-select" value={hotspotId} disabled={quoteSaving} onChange={(e) => { setHotspotId(e.target.value); resetCheckoutSelection(); }}>
                   {hotspots.map((h) => <option value={h.id} key={h.id}>{h.name}</option>)}
                 </select>
               </div>

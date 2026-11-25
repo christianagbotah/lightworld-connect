@@ -77,7 +77,13 @@ test('browser-only Wi-Fi checkout calculates ₵ amounts and never posts an orde
   await card.getByRole('button',{name:/Simulate purchase/}).click();
   const modal=page.getByRole('dialog',{name:'Quick Connect'});
   await expect(modal).toBeVisible();
-  await expect(modal.getByRole('button',{name:'Close dialog'})).toBeFocused();
+  const close = modal.getByRole('button',{name:'Close dialog'});
+  await expect(close).toBeFocused();
+  await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe('hidden');
+  await page.keyboard.press('Shift+Tab');
+  await expect(modal.getByRole('button',{name:/Preview checkout/})).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(close).toBeFocused();
   await modal.getByRole('button',{name:'Increase quantity'}).click();
   await modal.getByLabel('Illustrative hotspot').selectOption('pilot-accra-b');
   await modal.getByRole('button',{name:/Preview checkout — no payment/}).click();
@@ -91,6 +97,7 @@ test('browser-only Wi-Fi checkout calculates ₵ amounts and never posts an orde
   await page.keyboard.press('Escape');
   await expect(modal).toHaveCount(0);
   await expect(card.getByRole('button',{name:/Simulate purchase/})).toBeFocused();
+  await expect.poll(() => page.evaluate(() => document.body.style.overflow)).not.toBe('hidden');
   expect(writes).toEqual([]);
 });
 
