@@ -416,3 +416,13 @@ backup and a verified temporary-database restore drill are in place; **offsite
 backups, verified email delivery, independent security review and public
 login activation are not complete**. See the [isolated pilot operations and
 security runbook](docs/ISOLATED_PILOT_POSTGRES_2026-11-25.md).
+
+### Installable mobile web development preview
+
+The public storefront includes an **Install web preview** action, Android
+Chrome/iOS Safari home-screen instructions, a standalone web app manifest,
+launcher icons, safe-area handling and a non-personal offline screen. Its
+service worker never caches API, account, order or payment responses; live
+payments, carrier eSIM, Wi-Fi provisioning and account APIs remain disabled.
+This is a browser-installed PWA, **not an APK or native iOS app**. See
+[mobile installation and verification](docs/INSTALLABLE_WEB_PREVIEW_2026-11-25.md).

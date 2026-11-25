@@ -9,6 +9,7 @@ import {
   Sparkles, Wifi, X, Zap, Loader2, UserRound
 } from 'lucide-react';
 import { plans, hotspots, formatPesewas, type Plan, type Channel } from '@/lib/catalog';
+import InstallPreview from './install-preview';
 
 type ChannelFilter = 'all' | Channel;
 type SimulatedOrder = {
@@ -137,6 +138,7 @@ export default function ConnectDashboard() {
             <div className="hero-buttons">
               <a className="btn btn-primary" href="#plans">Explore demo plans <ArrowRight size={17} /></a>
               <Link className="btn btn-outline" href="/portal"><Wifi size={16} /> Try Wi-Fi portal</Link>
+              <InstallPreview />
             </div>
             <div className="hero-micro">
               <span><ShieldCheck size={15} /> Built for transparency</span>
