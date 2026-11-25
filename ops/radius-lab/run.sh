@@ -2,13 +2,17 @@
 set -Eeuo pipefail
 stage=preflight
 trap 'rc=$?; echo "RADIUS lab failed at $stage (exit $rc)" >&2; for f in /tmp/lwc-config.log /tmp/lwc-radius.log /tmp/lwc-accept.log /tmp/lwc-reject.log /tmp/lwc-start.log /tmp/lwc-interim.log /tmp/lwc-stop.log; do if test -f "$f"; then echo "--- $f" >&2; tail -20 "$f" | sed -E "s/[a-fA-F0-9]{48}/[fixture-redacted]/g" >&2; fi; done; exit "$rc"' ERR
-# Disposable container only. Refuse to run on a host or with external interfaces.
-test -f /.dockerenv
-test -d /sys/class/net/lo
-test "$(find /sys/class/net -mindepth 1 -maxdepth 1 ! -name lo | wc -l)" -eq 0
-test "$(id -u)" = 0
+# Disposable container only. Report each failed condition without printing secrets.
+die() { printf "RADIUS preflight refused: %s\n" "$1" >&2; exit 1; }
+echo "RADIUS lab preflight starting"
+[[ -f /.dockerenv ]] || die "Docker marker missing"
+[[ -d /sys/class/net/lo ]] || die "loopback device missing"
+interfaces=$(ip -o link show | awk -F": " "{print \$2}")
+[[ "$interfaces" == lo ]] || die "expected exactly one loopback network interface"
+[[ "$(id -u)" == 0 ]] || die "container user must be root"
 config=/etc/freeradius/3.0
-test -d "$config"
+[[ -d "$config" ]] || die "FreeRADIUS configuration directory missing"
+echo "RADIUS lab preflight passed"
 secret=$(openssl rand -hex 24)
 password=$(openssl rand -hex 24)
 bad_password=$(openssl rand -hex 24)
