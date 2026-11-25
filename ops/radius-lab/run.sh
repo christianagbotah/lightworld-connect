@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
+stage=preflight
+trap 'rc=$?; echo "RADIUS lab failed at $stage (exit $rc)" >&2; for f in /tmp/lwc-config.log /tmp/lwc-radius.log /tmp/lwc-accept.log /tmp/lwc-reject.log /tmp/lwc-start.log /tmp/lwc-interim.log /tmp/lwc-stop.log; do if test -f "$f"; then echo "--- $f" >&2; tail -20 "$f" | sed -E "s/[a-fA-F0-9]{48}/[fixture-redacted]/g" >&2; fi; done; exit "$rc"' ERR
 # Disposable container only. Refuse to run on a host or with external interfaces.
 test -f /.dockerenv
-test "$(ls /sys/class/net | tr '\n' ' ')" = "lo "
+test -d /sys/class/net/lo
+test "$(find /sys/class/net -mindepth 1 -maxdepth 1 ! -name lo | wc -l)" -eq 0
 test "$(id -u)" = 0
 config=/etc/freeradius/3.0
 test -d "$config"
@@ -51,7 +54,9 @@ server lwc_ci {
     }
 }
 EOF
+stage=config_check
 freeradius -C -d "$config" >/tmp/lwc-config.log 2>&1 || { cat /tmp/lwc-config.log | sed -E 's/[a-f0-9]{48}/[fixture-redacted]/g'; exit 1; }
+stage=server_start
 freeradius -f -l stdout -d "$config" >/tmp/lwc-radius.log 2>&1 &
 pid=$!
 cleanup() {
@@ -73,6 +78,7 @@ auth() {
     printf 'User-Name = "lwc-ci-subscriber"\nUser-Password = "%s"\nNAS-Identifier = "lwc-ci-nas"\nMessage-Authenticator = 0x00\n' "$1" |
         radclient -x -r 1 -t 3 -S /tmp/lwc-radius.secret 127.0.0.1:1812 auth
 }
+stage=authentication
 auth "$password" >/tmp/lwc-accept.log 2>&1
 grep -q 'Received Access-Accept' /tmp/lwc-accept.log
 grep -q 'Session-Timeout = 3600' /tmp/lwc-accept.log
@@ -84,11 +90,13 @@ account() {
     printf 'User-Name = "lwc-ci-subscriber"\nNAS-Identifier = "lwc-ci-nas"\nAcct-Session-Id = "lwc-ci-session-1"\nAcct-Status-Type = %s\nAcct-Session-Time = %s\nAcct-Input-Octets = %s\nAcct-Output-Octets = %s\nAcct-Input-Gigawords = %s\nMessage-Authenticator = 0x00\n' "$1" "$2" "$3" "$4" "$5" |
         radclient -x -r 1 -t 3 -S /tmp/lwc-radius.secret 127.0.0.1:1813 acct
 }
+stage=accounting
 account Start 0 0 0 0 >/tmp/lwc-start.log 2>&1
 account Interim-Update 60 100 200 1 >/tmp/lwc-interim.log 2>&1
 account Stop 120 300 400 1 >/tmp/lwc-stop.log 2>&1
 for phase in start interim stop; do grep -q 'Received Accounting-Response' "/tmp/lwc-$phase.log"; done
 # Require the actual server-side accounting log, not only client ACKs.
+stage=server_records
 python3 - <<'CHECK'
 from pathlib import Path
 root=Path('/var/log/freeradius/radacct')

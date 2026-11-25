@@ -175,6 +175,7 @@ export default function ConnectDashboard() {
             <a href="#plans">Data plans</a>
             <a href="#how">How it works</a>
             <a href="#coverage">Pilot network</a>
+            <Link href="/network-planner">Network planner</Link>
           </div>
           <div className="nav-actions">
             <Link className="btn btn-outline nav-account-link" href="/account"><UserRound size={15}/> My account</Link>

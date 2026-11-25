@@ -167,3 +167,10 @@
 
 - [x] Development: session-bound, tamper-evident customer order-history keyset pagination (20 per page), no historical hard cutoff; deterministic PostgreSQL microsecond timestamp plus UUID tiebreaker, matching composite index, restricted RLS reader, no payment secrets, mobile load-older action and isolated tenant tests.
 - [ ] Production: independently verified merchant settlement and real eSIM/Wi-Fi connectivity; paginated **local** order status still is not a receipt, authorization or supplier activation proof.
+
+## Ghana-first expansion
+
+See [Ghana connectivity expansion](GHANA_CONNECTIVITY_EXPANSION.md) for the owner-approved rural, public Wi-Fi, transit, eSIM and partner delivery sequence.
+
+- [x] Development: browser-only community capacity estimator with explicit peak demand, concurrency, throughput reserve and access-point planning assumptions. No verified RF coverage or installation authorization.
+- [ ] Partner-scoped surveys, backhaul and power records, commissioning, voucher and agent sales, live network acceptance and settlement.

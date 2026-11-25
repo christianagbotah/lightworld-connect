@@ -168,3 +168,16 @@ test('account API blocked, PWA metadata valid, cached offline fallback contains 
   // Chromium's emulated offline mode continued to return cached HTML even
   // while the service worker controlled navigation, so it is NOT claimed here.
 });
+
+
+test('community network planner recalculates capacity without sending private or mutating requests', async ({page}) => {
+  const writes=protectedWrites(page);
+  await page.goto('/network-planner');
+  await expect(page.getByRole('heading',{name:'Community network planner'})).toBeVisible();
+  await expect(page.getByText('Assumed capacity meets demand.')).toBeVisible();
+  await page.getByLabel('Measured or assumed backhaul Mbps').fill('50');
+  await expect(page.getByText('Estimated shortfall: 40 Mbps.')).toBeVisible();
+  await page.getByLabel('People at peak time').fill('');
+  await expect(page.getByText('Enter valid whole-number assumptions within the indicated ranges.')).toBeVisible();
+  expect(writes).toEqual([]);
+});
