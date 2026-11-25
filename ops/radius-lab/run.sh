@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Disposable container only. Refuse to run on a host or with external interfaces.
+test -f /.dockerenv
+test "$(ls /sys/class/net | tr '\n' ' ')" = "lo "
+test "$(id -u)" = 0
+config=/etc/freeradius/3.0
+test -d "$config"
+secret=$(openssl rand -hex 24)
+password=$(openssl rand -hex 24)
+bad_password=$(openssl rand -hex 24)
+# Remove stock virtual servers and replace all RADIUS clients with one
+# ephemeral loopback NAS. Nothing is inherited from a VPS or real gateway.
+find "$config/sites-enabled" -mindepth 1 -maxdepth 1 -type l -delete
+test -z "$(ls -A "$config/sites-enabled")"
+cat > "$config/clients.conf" <<EOF
+client lwc_ci_loopback {
+    ipaddr = 127.0.0.1
+    secret = $secret
+    require_message_authenticator = yes
+}
+EOF
+cat > "$config/mods-config/files/authorize" <<EOF
+lwc-ci-subscriber Cleartext-Password := "$password"
+    Session-Timeout := 3600,
+    Acct-Interim-Interval := 60
+EOF
+cat > "$config/sites-enabled/lwc_ci" <<'EOF'
+server lwc_ci {
+    listen {
+        type = auth
+        ipaddr = 127.0.0.1
+        port = 1812
+    }
+    listen {
+        type = acct
+        ipaddr = 127.0.0.1
+        port = 1813
+    }
+    authorize {
+        files
+        pap
+    }
+    authenticate {
+        Auth-Type PAP {
+            pap
+        }
+    }
+    accounting {
+        detail
+    }
+}
+EOF
+freeradius -C -d "$config" >/tmp/lwc-config.log 2>&1 || { cat /tmp/lwc-config.log | sed -E 's/[a-f0-9]{48}/[fixture-redacted]/g'; exit 1; }
+freeradius -f -l stdout -d "$config" >/tmp/lwc-radius.log 2>&1 &
+pid=$!
+cleanup() {
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+}
+trap cleanup EXIT
+for i in $(seq 1 30); do
+    kill -0 "$pid"
+    if ss -lun | grep -q '127.0.0.1:1812' && ss -lun | grep -q '127.0.0.1:1813'; then break; fi
+    sleep 1
+done
+ss -lun | grep -q '127.0.0.1:1812'
+ss -lun | grep -q '127.0.0.1:1813'
+# radclient receives the secret via a private file, not its command line.
+umask 077
+printf '%s\n' "$secret" >/tmp/lwc-radius.secret
+auth() {
+    printf 'User-Name = "lwc-ci-subscriber"\nUser-Password = "%s"\nNAS-Identifier = "lwc-ci-nas"\nMessage-Authenticator = 0x00\n' "$1" |
+        radclient -x -r 1 -t 3 -S /tmp/lwc-radius.secret 127.0.0.1:1812 auth
+}
+auth "$password" >/tmp/lwc-accept.log 2>&1
+grep -q 'Received Access-Accept' /tmp/lwc-accept.log
+grep -q 'Session-Timeout = 3600' /tmp/lwc-accept.log
+grep -q 'Acct-Interim-Interval = 60' /tmp/lwc-accept.log
+auth "$bad_password" >/tmp/lwc-reject.log 2>&1 || true
+grep -q 'Received Access-Reject' /tmp/lwc-reject.log
+echo 'PASS: real FreeRADIUS Access-Accept, policy attributes and invalid-password Access-Reject'
+account() {
+    printf 'User-Name = "lwc-ci-subscriber"\nNAS-Identifier = "lwc-ci-nas"\nAcct-Session-Id = "lwc-ci-session-1"\nAcct-Status-Type = %s\nAcct-Session-Time = %s\nAcct-Input-Octets = %s\nAcct-Output-Octets = %s\nAcct-Input-Gigawords = %s\nMessage-Authenticator = 0x00\n' "$1" "$2" "$3" "$4" "$5" |
+        radclient -x -r 1 -t 3 -S /tmp/lwc-radius.secret 127.0.0.1:1813 acct
+}
+account Start 0 0 0 0 >/tmp/lwc-start.log 2>&1
+account Interim-Update 60 100 200 1 >/tmp/lwc-interim.log 2>&1
+account Stop 120 300 400 1 >/tmp/lwc-stop.log 2>&1
+for phase in start interim stop; do grep -q 'Received Accounting-Response' "/tmp/lwc-$phase.log"; done
+# Require the actual server-side accounting log, not only client ACKs.
+python3 - <<'CHECK'
+from pathlib import Path
+root=Path('/var/log/freeradius/radacct')
+records='\n'.join(p.read_text(errors='replace') for p in root.rglob('detail*') if p.is_file())
+for status in ['Start','Interim-Update','Stop']:
+    assert f'Acct-Status-Type = {status}' in records, status
+assert 'lwc-ci-session-1' in records
+assert 'Acct-Input-Gigawords = 1' in records
+assert 'Acct-Input-Octets = 300' in records
+assert 'Acct-Output-Octets = 400' in records
+print('PASS: actual server accounting records include Start, Interim, Stop and gigaword counters')
+CHECK
+echo 'Lab only: no customer access, commercial entitlement, billing or physical NAS tested.'

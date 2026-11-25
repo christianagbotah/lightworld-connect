@@ -1,0 +1,21 @@
+name: Isolated FreeRADIUS interoperability lab
+on:
+  push:
+    branches: [main, feat/identity-postgres-foundation]
+    paths: ['ops/radius-lab/**', '.github/workflows/radius-lab.yml']
+  pull_request:
+    branches: [main]
+    paths: ['ops/radius-lab/**', '.github/workflows/radius-lab.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  radius:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build disposable FreeRADIUS lab image
+        run: docker build --pull -t lwc-radius-ci ops/radius-lab
+      - name: Exercise real RADIUS server on isolated loopback
+        run: docker run --rm --network none --cap-drop ALL --cap-add SETUID --cap-add SETGID --cap-add CHOWN --cap-add DAC_OVERRIDE --security-opt no-new-privileges --memory 512m --pids-limit 128 lwc-radius-ci
