@@ -106,8 +106,16 @@ echo "Starting isolated FreeRADIUS server"
 freeradius -f -l stdout -d "$config" >/tmp/lwc-radius.log 2>&1 &
 pid=$!
 cleanup() {
-    kill "$pid" 2>/dev/null || true
-    wait "$pid" 2>/dev/null || true
+    # The server can drop to freerad while the restricted container lacks
+    # CAP_KILL. Never wait indefinitely after a denied signal. PID 1 exits
+    # the isolated namespace and Docker removes remaining processes.
+    if kill "$pid" 2>/dev/null; then
+        for attempt in 1 2 3 4 5; do
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 0.2
+        done
+    fi
+    echo "Disposable RADIUS lab shutdown bounded"
 }
 trap cleanup EXIT
 for i in $(seq 1 30); do
