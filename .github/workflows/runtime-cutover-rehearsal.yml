@@ -1,0 +1,82 @@
+name: Runtime cutover and rollback rehearsal
+on:
+  pull_request:
+    branches: [main, feat/identity-postgres-foundation]
+    paths: ['.github/workflows/runtime-cutover-rehearsal.yml']
+permissions:
+  contents: read
+jobs:
+  rehearse:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Recover and verify both approved demo bundles
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/lwc-cutover"
+          mkdir -p "$root/releases" "$root/downloads"
+          for pair in 'v0.1.0-rc.5 7a8ba32f5f8b832072003de9cc0f1daa1c5f3b66' 'v0.1.0-rc.7 479375941b1aadfee36e8ee44f255fc8be2d911c'; do
+            read -r tag sha <<< "$pair"
+            name="lightworld-connect-development-demo-only-${sha:0:12}.tar.gz"
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$root/downloads" --pattern "$name" --pattern "$name.sha256" --pattern "$name.manifest.json"
+            node ops/ci-artifact.mjs verify "$root/downloads/$name" "$sha"
+            python3 - "$root/downloads/$name" "$root/releases/$sha" <<'PY'
+          import pathlib, sys, tarfile
+          dst = pathlib.Path(sys.argv[2])
+          dst.mkdir()
+          with tarfile.open(sys.argv[1], 'r:gz') as archive:
+              archive.extractall(dst, filter='data')
+          PY
+          done
+      - name: Rehearse atomic selection, startup and rollback on isolated runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/lwc-cutover"
+          old=7a8ba32f5f8b832072003de9cc0f1daa1c5f3b66
+          new=479375941b1aadfee36e8ee44f255fc8be2d911c
+          pid=""
+          stop() {
+            if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; pid=""; fi
+          }
+          trap stop EXIT
+          select_release() {
+            local sha=$1
+            test -d "$root/releases/$sha"
+            ln -s "releases/$sha" "$root/next"
+            mv -Tf "$root/next" "$root/current"
+            test "$(readlink "$root/current")" = "releases/$sha"
+          }
+          boot_check() {
+            local sha=$1
+            test "$(node -p 'require(process.argv[1]).sourceSha' "$root/current/RELEASE_MANIFEST.json")" = "$sha"
+            (cd "$root/current"; exec env -i PATH="$PATH" HOME="$RUNNER_TEMP" NODE_ENV=production NEXT_PUBLIC_DEMO_MODE=true HOSTNAME=127.0.0.1 PORT=3105 node server.js) > "$root/server.log" 2>&1 &
+            pid=$!
+            for attempt in {1..30}; do
+              if curl -fsS --max-time 3 http://127.0.0.1:3105/api/health > "$root/health.json"; then break; fi
+              kill -0 "$pid"
+              sleep 1
+            done
+            node -e 'const h=require(process.argv[1]); if(h.status!=="ok"||h.mode!=="development-demo") process.exit(1)' "$root/health.json"
+            curl -fsS --max-time 10 http://127.0.0.1:3105/ >/dev/null
+            curl -fsS --max-time 10 http://127.0.0.1:3105/account >/dev/null
+            stop
+            echo "PASS: booted exact restricted demo $sha"
+          }
+          select_release "$old"
+          boot_check "$old"
+          select_release "$new"
+          boot_check "$new"
+          select_release "$old"
+          boot_check "$old"
+          test "$(find "$root/releases" -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 2
+          echo 'PASS: prior runtime restored; two-slot limit maintained; no VPS access'
