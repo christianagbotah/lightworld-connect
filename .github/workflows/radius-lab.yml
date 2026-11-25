@@ -24,7 +24,7 @@ jobs:
           cid=$(docker create --network none --cap-drop ALL --cap-add SETUID --cap-add SETGID --cap-add CHOWN --cap-add DAC_OVERRIDE --security-opt no-new-privileges --memory 512m --pids-limit 128 --entrypoint /bin/bash lwc-radius-ci -c 'echo "RADIUS lab entrypoint reached"; exec /bin/bash /usr/local/bin/lwc-radius-lab')
           trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
           docker inspect "$cid" --format 'Network: {{.HostConfig.NetworkMode}}'
-          if ! docker start -a "$cid"; then
+          if ! timeout --kill-after=10s 90s docker start -a "$cid"; then
             docker inspect "$cid" --format 'State: {{json .State}}'
             exit 1
           fi
