@@ -75,7 +75,16 @@ server lwc_ci {
 EOF
 stage=config_check
 echo "Checking isolated FreeRADIUS configuration"
-freeradius -C -d "$config" >/tmp/lwc-config.log 2>&1 || { cat /tmp/lwc-config.log | sed -E 's/[a-f0-9]{48}/[fixture-redacted]/g'; exit 1; }
+if freeradius -XC -l stdout -d "$config" >/tmp/lwc-config.log 2>&1; then
+    echo "PASS: isolated configuration validation"
+else
+    rc=$?
+    printf "FreeRADIUS configuration validation failed (exit %s)\n" "$rc" >&2
+    # Random fixtures only, but never print credential-bearing debug lines.
+    sed -E "s/[a-fA-F0-9]{48}/[fixture-redacted]/g" /tmp/lwc-config.log |
+        grep -viE "secret|password|private.key" | tail -60 >&2 || true
+    exit "$rc"
+fi
 stage=server_start
 echo "Starting isolated FreeRADIUS server"
 freeradius -f -l stdout -d "$config" >/tmp/lwc-radius.log 2>&1 &
