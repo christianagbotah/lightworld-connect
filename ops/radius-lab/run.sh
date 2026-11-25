@@ -34,6 +34,22 @@ done
 shopt -u nullglob dotglob
 [[ -z "$(ls -A "$config/sites-enabled")" ]] || die "enabled virtual server directory not empty"
 echo "Stock virtual servers isolated"
+stage=module_isolation
+# The disposable PAP-only lab does not define an EAP Auth-Type.
+# Isolate unused stock modules instead of modifying production authentication.
+mkdir -m 0700 /tmp/lwc-stock-modules
+shopt -s nullglob dotglob
+for entry in "$config/mods-enabled/"*; do
+    name=${entry##*/}
+    case "$name" in files|pap|detail) continue ;; esac
+    [[ -f "$entry" || -L "$entry" ]] || die "unexpected stock module entry type"
+    mv -- "$entry" /tmp/lwc-stock-modules/ || die "cannot isolate unused stock module"
+done
+shopt -u nullglob dotglob
+for module in files pap detail; do
+    [[ -f "$config/mods-enabled/$module" ]] || die "required lab module missing"
+done
+echo "PAP, files and detail modules retained for isolated lab"
 stage=client_configuration
 cat > "$config/clients.conf" <<EOF
 client lwc_ci_loopback {
