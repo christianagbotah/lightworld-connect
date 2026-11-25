@@ -744,8 +744,12 @@ export default function AccountPage() {
               <div className="account-loading" role="status"><Loader2 className="animate-spin" size={22}/> Checking account service…</div>
             ) : unavailable ? (
               <div className="account-empty" role="status">
-                <CircleAlert size={30}/><h2>Accounts not configured here</h2>
-                <p>The account service requires an isolated PostgreSQL database. This demonstration storefront remains available without one.</p>
+                <CircleAlert size={30}/><h2>Customer access is not open yet</h2>
+                <p>Our private testing environment is being verified. Public account registration,
+                  sign-in, email recovery and order management are temporarily restricted.
+                  No payment or mobile data activation is available.</p>
+                <p>In the meantime, you can explore plans and run a browser-only
+                  checkout preview without registering or paying.</p>
                 <Link className="btn btn-outline" href="/">Explore demo plans</Link>
               </div>
             ) : mode === 'reset' ? (

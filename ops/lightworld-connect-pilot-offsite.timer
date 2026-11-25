@@ -1,0 +1,14 @@
+[Unit]
+Description=Lightworld Connect isolated pilot offsite verification (requires separate configured repository)
+Documentation=https://github.com/christianagbotah/lightworld-connect
+ConditionPathExists=/etc/lightworld-connect/pilot-offsite.env
+
+[Timer]
+OnCalendar=*-*-* 05:10:00 UTC
+RandomizedDelaySec=10min
+Persistent=true
+AccuracySec=2min
+Unit=lightworld-connect-pilot-offsite.service
+
+[Install]
+WantedBy=timers.target

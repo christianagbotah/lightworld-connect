@@ -434,3 +434,15 @@ checkout walkthrough for sample eSIM/Wi-Fi plans without sending payment,
 account, order or provisioning requests. Interactive receipt summaries use
 ₵ values and clear zero-payment/zero-activation disclaimers; protected API
 routes stay blocked. See [guest checkout UAT](docs/BROWSER_ONLY_CHECKOUT_UAT_2026-11-25.md).
+
+### SMTP and offsite pilot recovery gates
+
+SMTP configuration now rejects invalid sender/origin, missing credentials
+and insecure external transport settings. Isolated CI Mailpit remains
+available on loopback only. Encrypted remote PostgreSQL backup tooling
+supports an independent restic repository, SHA-256 verification of
+remote-restored archive bytes and bounded verification freshness; it
+fails closed until external credentials and off-VPS recovery password
+custody are configured. The offsite timer is **disabled by default**.
+Account access and live telecom/payment functionality remain disabled.
+See [SMTP and offsite recovery runbook](docs/SMTP_OFFSITE_RECOVERY_GATES_2026-11-25.md).
