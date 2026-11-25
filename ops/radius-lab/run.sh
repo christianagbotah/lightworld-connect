@@ -146,6 +146,18 @@ account() {
     printf 'User-Name = "lwc-ci-subscriber"\nNAS-Identifier = "lwc-ci-nas"\nAcct-Session-Id = "lwc-ci-session-1"\nAcct-Status-Type = %s\nAcct-Session-Time = %s\nAcct-Input-Octets = %s\nAcct-Output-Octets = %s\nAcct-Input-Gigawords = %s\nMessage-Authenticator = 0x00\n' "$1" "$2" "$3" "$4" "$5" |
         radclient -x -r 1 -t 3 -S /tmp/lwc-radius.secret 127.0.0.1:1813 acct
 }
+stage=nas_credential_rejection
+# Ephemeral incorrect NAS credential, used exclusively on isolated loopback.
+# A response to a request signed with the wrong secret must never authorize.
+openssl rand -hex 24 >/tmp/lwc-invalid-nas.secret
+if printf "User-Name = \"lwc-ci-subscriber\"\nUser-Password = \"%s\"\nNAS-Identifier = \"lwc-ci-nas\"\nMessage-Authenticator = 0x00\n" "$password" |
+    radclient -x -r 1 -t 2 -S /tmp/lwc-invalid-nas.secret 127.0.0.1:1812 auth >/tmp/lwc-invalid-nas.log 2>&1; then
+    die "incorrect NAS credential unexpectedly accepted"
+fi
+if grep -q "Received Access-Accept" /tmp/lwc-invalid-nas.log; then
+    die "incorrect NAS credential received Access-Accept"
+fi
+echo "PASS: incorrect NAS shared secret cannot authenticate"
 stage=accounting
 account Start 0 0 0 0 >/tmp/lwc-start.log 2>&1
 account Interim-Update 60 100 200 1 >/tmp/lwc-interim.log 2>&1
