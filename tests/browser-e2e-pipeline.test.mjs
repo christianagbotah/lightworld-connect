@@ -9,6 +9,7 @@ const read=path=>readFileSync(resolve(root,path),'utf8');
 test('browser E2E job gates prereleases and runs a loopback-only no-DB demo',()=>{
   const ci=read('.github/workflows/ci.yml');
   assert.match(ci,/^  browser-e2e:\s*$/m);
+  assert.match(ci,/runs-on: ubuntu-24\.04/);
   assert.match(ci,/npx playwright install --with-deps chromium/);
   assert.match(ci,/run: npm run test:browser/);
   assert.match(ci,/needs: \[quality, auth-integration, browser-e2e\]/);
