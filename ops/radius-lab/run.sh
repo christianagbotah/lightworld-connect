@@ -13,13 +13,28 @@ interfaces=$(ip -o link show | awk -F": " "{print \$2}")
 config=/etc/freeradius/3.0
 [[ -d "$config" ]] || die "FreeRADIUS configuration directory missing"
 echo "RADIUS lab preflight passed"
-secret=$(openssl rand -hex 24)
-password=$(openssl rand -hex 24)
-bad_password=$(openssl rand -hex 24)
+stage=fixture_generation
+echo "Generating ephemeral test fixtures"
+secret=$(openssl rand -hex 24) || die "client fixture generation failed"
+password=$(openssl rand -hex 24) || die "subscriber fixture generation failed"
+bad_password=$(openssl rand -hex 24) || die "invalid-password fixture generation failed"
 # Remove stock virtual servers and replace all RADIUS clients with one
 # ephemeral loopback NAS. Nothing is inherited from a VPS or real gateway.
-find "$config/sites-enabled" -mindepth 1 -maxdepth 1 -type l -delete
-test -z "$(ls -A "$config/sites-enabled")"
+stage=virtual_server_setup
+echo "Preparing disposable virtual server directory"
+find "$config/sites-enabled" -mindepth 1 -maxdepth 1 -type l -delete || die "cannot remove stock virtual server links"
+# Some distro image versions install regular config files, not symlinks.
+# Preserve them outside the enabled directory in this disposable container.
+mkdir -m 0700 /tmp/lwc-stock-sites
+shopt -s nullglob dotglob
+for entry in "$config/sites-enabled/"*; do
+    [[ -f "$entry" && ! -L "$entry" ]] || die "unexpected stock virtual server entry type"
+    mv -- "$entry" /tmp/lwc-stock-sites/ || die "cannot isolate stock virtual server"
+done
+shopt -u nullglob dotglob
+[[ -z "$(ls -A "$config/sites-enabled")" ]] || die "enabled virtual server directory not empty"
+echo "Stock virtual servers isolated"
+stage=client_configuration
 cat > "$config/clients.conf" <<EOF
 client lwc_ci_loopback {
     ipaddr = 127.0.0.1
@@ -59,8 +74,10 @@ server lwc_ci {
 }
 EOF
 stage=config_check
+echo "Checking isolated FreeRADIUS configuration"
 freeradius -C -d "$config" >/tmp/lwc-config.log 2>&1 || { cat /tmp/lwc-config.log | sed -E 's/[a-f0-9]{48}/[fixture-redacted]/g'; exit 1; }
 stage=server_start
+echo "Starting isolated FreeRADIUS server"
 freeradius -f -l stdout -d "$config" >/tmp/lwc-radius.log 2>&1 &
 pid=$!
 cleanup() {
