@@ -2,20 +2,55 @@
 set -Eeuo pipefail
 stage=preflight
 trap 'rc=$?; echo "RADIUS lab failed at $stage (exit $rc)" >&2; for f in /tmp/lwc-config.log /tmp/lwc-radius.log /tmp/lwc-accept.log /tmp/lwc-reject.log /tmp/lwc-start.log /tmp/lwc-interim.log /tmp/lwc-stop.log; do if test -f "$f"; then echo "--- $f" >&2; tail -20 "$f" | sed -E "s/[a-fA-F0-9]{48}/[fixture-redacted]/g" >&2; fi; done; exit "$rc"' ERR
-# Disposable container only. Refuse to run on a host or with external interfaces.
-test -f /.dockerenv
-test -d /sys/class/net/lo
-test "$(find /sys/class/net -mindepth 1 -maxdepth 1 ! -name lo | wc -l)" -eq 0
-test "$(id -u)" = 0
+# Disposable container only. Report each failed condition without printing secrets.
+die() { printf "RADIUS preflight refused: %s\n" "$1" >&2; exit 1; }
+echo "RADIUS lab preflight starting"
+[[ -f /.dockerenv ]] || die "Docker marker missing"
+[[ -d /sys/class/net/lo ]] || die "loopback device missing"
+interfaces=$(ip -o link show | awk -F": " "{print \$2}")
+[[ "$interfaces" == lo ]] || die "expected exactly one loopback network interface"
+[[ "$(id -u)" == 0 ]] || die "container user must be root"
 config=/etc/freeradius/3.0
-test -d "$config"
-secret=$(openssl rand -hex 24)
-password=$(openssl rand -hex 24)
-bad_password=$(openssl rand -hex 24)
+[[ -d "$config" ]] || die "FreeRADIUS configuration directory missing"
+echo "RADIUS lab preflight passed"
+stage=fixture_generation
+echo "Generating ephemeral test fixtures"
+secret=$(openssl rand -hex 24) || die "client fixture generation failed"
+password=$(openssl rand -hex 24) || die "subscriber fixture generation failed"
+bad_password=$(openssl rand -hex 24) || die "invalid-password fixture generation failed"
 # Remove stock virtual servers and replace all RADIUS clients with one
 # ephemeral loopback NAS. Nothing is inherited from a VPS or real gateway.
-find "$config/sites-enabled" -mindepth 1 -maxdepth 1 -type l -delete
-test -z "$(ls -A "$config/sites-enabled")"
+stage=virtual_server_setup
+echo "Preparing disposable virtual server directory"
+find "$config/sites-enabled" -mindepth 1 -maxdepth 1 -type l -delete || die "cannot remove stock virtual server links"
+# Some distro image versions install regular config files, not symlinks.
+# Preserve them outside the enabled directory in this disposable container.
+mkdir -m 0700 /tmp/lwc-stock-sites
+shopt -s nullglob dotglob
+for entry in "$config/sites-enabled/"*; do
+    [[ -f "$entry" && ! -L "$entry" ]] || die "unexpected stock virtual server entry type"
+    mv -- "$entry" /tmp/lwc-stock-sites/ || die "cannot isolate stock virtual server"
+done
+shopt -u nullglob dotglob
+[[ -z "$(ls -A "$config/sites-enabled")" ]] || die "enabled virtual server directory not empty"
+echo "Stock virtual servers isolated"
+stage=module_isolation
+# The disposable PAP-only lab does not define an EAP Auth-Type.
+# Isolate unused stock modules instead of modifying production authentication.
+mkdir -m 0700 /tmp/lwc-stock-modules
+shopt -s nullglob dotglob
+for entry in "$config/mods-enabled/"*; do
+    name=${entry##*/}
+    case "$name" in files|pap|detail) continue ;; esac
+    [[ -f "$entry" || -L "$entry" ]] || die "unexpected stock module entry type"
+    mv -- "$entry" /tmp/lwc-stock-modules/ || die "cannot isolate unused stock module"
+done
+shopt -u nullglob dotglob
+for module in files pap detail; do
+    [[ -f "$config/mods-enabled/$module" ]] || die "required lab module missing"
+done
+echo "PAP, files and detail modules retained for isolated lab"
+stage=client_configuration
 cat > "$config/clients.conf" <<EOF
 client lwc_ci_loopback {
     ipaddr = 127.0.0.1
@@ -55,17 +90,38 @@ server lwc_ci {
 }
 EOF
 stage=config_check
-freeradius -C -d "$config" >/tmp/lwc-config.log 2>&1 || { cat /tmp/lwc-config.log | sed -E 's/[a-f0-9]{48}/[fixture-redacted]/g'; exit 1; }
+echo "Checking isolated FreeRADIUS configuration"
+if freeradius -XC -l stdout -d "$config" >/tmp/lwc-config.log 2>&1; then
+    echo "PASS: isolated configuration validation"
+else
+    rc=$?
+    printf "FreeRADIUS configuration validation failed (exit %s)\n" "$rc" >&2
+    # Random fixtures only, but never print credential-bearing debug lines.
+    sed -E "s/[a-fA-F0-9]{48}/[fixture-redacted]/g" /tmp/lwc-config.log |
+        grep -viE "secret|password|private.key" | tail -60 >&2 || true
+    exit "$rc"
+fi
 stage=server_start
+echo "Starting isolated FreeRADIUS server"
 freeradius -f -l stdout -d "$config" >/tmp/lwc-radius.log 2>&1 &
 pid=$!
 cleanup() {
-    kill "$pid" 2>/dev/null || true
-    wait "$pid" 2>/dev/null || true
+    # The server can drop to freerad while the restricted container lacks
+    # CAP_KILL. Never wait indefinitely after a denied signal. PID 1 exits
+    # the isolated namespace and Docker removes remaining processes.
+    if kill "$pid" 2>/dev/null; then
+        for attempt in 1 2 3 4 5; do
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 0.2
+        done
+    fi
+    echo "Disposable RADIUS lab shutdown bounded"
 }
 trap cleanup EXIT
 for i in $(seq 1 30); do
-    kill -0 "$pid"
+    # The service drops privileges; kill -0 may return EPERM for a
+    # running server. Check existence and the actual bound UDP sockets.
+    [[ -d "/proc/$pid" ]] || die "RADIUS process exited before readiness"
     if ss -lun | grep -q '127.0.0.1:1812' && ss -lun | grep -q '127.0.0.1:1813'; then break; fi
     sleep 1
 done
