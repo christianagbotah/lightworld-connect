@@ -426,3 +426,11 @@ service worker never caches API, account, order or payment responses; live
 payments, carrier eSIM, Wi-Fi provisioning and account APIs remain disabled.
 This is a browser-installed PWA, **not an APK or native iOS app**. See
 [mobile installation and verification](docs/INSTALLABLE_WEB_PREVIEW_2026-11-25.md).
+
+### Browser-only guest checkout demonstrations
+
+The public development preview now completes a **temporary, browser-only**
+checkout walkthrough for sample eSIM/Wi-Fi plans without sending payment,
+account, order or provisioning requests. Interactive receipt summaries use
+₵ values and clear zero-payment/zero-activation disclaimers; protected API
+routes stay blocked. See [guest checkout UAT](docs/BROWSER_ONLY_CHECKOUT_UAT_2026-11-25.md).

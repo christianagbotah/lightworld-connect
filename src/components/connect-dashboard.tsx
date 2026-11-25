@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   Activity, ArrowRight, ArrowUpRight, Check, CheckCircle2,
@@ -10,14 +10,12 @@ import {
 } from 'lucide-react';
 import { plans, hotspots, formatPesewas, type Plan, type Channel } from '@/lib/catalog';
 import InstallPreview from './install-preview';
+import { simulateGuestCheckout, type GuestCheckoutPreview } from '@/lib/guest-checkout';
 
 type ChannelFilter = 'all' | Channel;
-type SimulatedOrder = {
-  confirmation: string;
-  totalFormatted: string;
-  charged: boolean;
-  provisioned: boolean;
-};
+type SimulatedOrder = GuestCheckoutPreview;
+
+const isPublicDemoBuild = process.env.NEXT_PUBLIC_DEMO_MODE === 'true';
 
 const durationText = (hours: number): string => {
   if (hours === 1) return '1 hour';
@@ -40,6 +38,40 @@ export default function ConnectDashboard() {
   const [quoteSaved, setQuoteSaved] = useState<string | null>(null);
   const [quoteError, setQuoteError] = useState('');
   const filteredPlans = useMemo(() => plans.filter((p) => filter === 'all' || p.channel === filter), [filter]);
+  const modalRef = useRef<HTMLDivElement>(null);
+  const modalCloseRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!selected) return;
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    modalCloseRef.current?.focus();
+    const handleKeys = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setSelected(null);
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const controls = Array.from(modalRef.current?.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), select:not([disabled]), a[href]'
+      ) ?? []);
+      if (!controls.length) return;
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener('keydown', handleKeys);
+    return () => {
+      document.removeEventListener('keydown', handleKeys);
+      previousFocus?.focus();
+    };
+  }, [selected]);
 
   function openCheckout(plan: Plan) {
     setSelected(plan);
@@ -80,23 +112,22 @@ export default function ConnectDashboard() {
   }
 
   async function simulatePurchase() {
-    if (!selected) return;
+    if (!selected || submitting) return;
     setSubmitting(true);
     setResult(null);
     setError('');
     try {
-      const response = await fetch('/api/demo/orders', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          planId: selected.id,
-          quantity,
-          ...(selected.channel === 'wifi' ? { hotspotId } : {}),
-        }),
+      if (!isPublicDemoBuild) {
+        throw new Error('Guest simulations are disabled outside the development preview.');
+      }
+      // Read-only public preview: nothing is sent to a payment, account or
+      // provisioning API and no information is persisted on this device.
+      const preview = simulateGuestCheckout({
+        planId: selected.id,
+        quantity,
+        ...(selected.channel === 'wifi' ? { hotspotId } : {}),
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'The demo request could not be completed.');
-      setResult(data as SimulatedOrder);
+      setResult(preview);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'An unexpected error occurred.');
     } finally {
@@ -266,23 +297,23 @@ export default function ConnectDashboard() {
 
       {selected ? (
         <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.currentTarget === event.target) setSelected(null); }}>
-          <div className="modal-card" role="dialog" aria-modal="true" aria-labelledby="checkout-title">
+          <div ref={modalRef} className="modal-card" role="dialog" aria-modal="true" aria-labelledby="checkout-title">
             <div className="modal-header">
               <div><div className="kicker">Demo checkout</div><h2 id="checkout-title" style={{ fontSize: 26, letterSpacing: '-.8px', marginBottom: 3 }}>{selected.name}</h2><p style={{ fontSize: 12, color: '#9bb0c1', margin: 0 }}>No money will be collected or data activated.</p></div>
-              <button className="icon-button" aria-label="Close dialog" onClick={() => setSelected(null)}><X size={19}/></button>
+              <button ref={modalCloseRef} className="icon-button" aria-label="Close dialog" onClick={() => setSelected(null)}><X size={19}/></button>
             </div>
             <div className="modal-row">
               <span>Quantity</span>
               <div className="stepper">
-                <button aria-label="Decrease quantity" disabled={quantity === 1} onClick={() => { setQuantity((v) => Math.max(1, v - 1)); setQuoteKey(crypto.randomUUID()); setQuoteSaved(null); }}>−</button>
+                <button aria-label="Decrease quantity" disabled={quantity === 1} onClick={() => { setQuantity((v) => Math.max(1, v - 1)); setResult(null); setQuoteKey(crypto.randomUUID()); setQuoteSaved(null); }}>−</button>
                 <span>{quantity}</span>
-                <button aria-label="Increase quantity" disabled={quantity === 5} onClick={() => { setQuantity((v) => Math.min(5, v + 1)); setQuoteKey(crypto.randomUUID()); setQuoteSaved(null); }}>+</button>
+                <button aria-label="Increase quantity" disabled={quantity === 5} onClick={() => { setQuantity((v) => Math.min(5, v + 1)); setResult(null); setQuoteKey(crypto.randomUUID()); setQuoteSaved(null); }}>+</button>
               </div>
             </div>
             {selected.channel === 'wifi' ? (
               <div style={{ margin: '21px 0' }}>
                 <label className="field-label" htmlFor="sim-hotspot">Illustrative hotspot</label>
-                <select id="sim-hotspot" className="field-select" value={hotspotId} onChange={(e) => { setHotspotId(e.target.value); setQuoteKey(crypto.randomUUID()); setQuoteSaved(null); }}>
+                <select id="sim-hotspot" className="field-select" value={hotspotId} onChange={(e) => { setHotspotId(e.target.value); setResult(null); setQuoteKey(crypto.randomUUID()); setQuoteSaved(null); }}>
                   {hotspots.map((h) => <option value={h.id} key={h.id}>{h.name}</option>)}
                 </select>
               </div>
@@ -295,13 +326,21 @@ export default function ConnectDashboard() {
             </div>
             <button className="btn btn-primary btn-full" disabled={submitting} onClick={simulatePurchase}>
               {submitting ? <Loader2 size={16} className="animate-spin"/> : <Zap size={16}/>}
-              {submitting ? 'Running simulation…' : 'Run safe checkout simulation'}
+              {submitting ? 'Running simulation…' : 'Preview checkout — no payment'}
             </button>
-            <button className="btn btn-outline btn-full" disabled={submitting || quoteSaving}
-              onClick={() => void saveDemoQuote()} style={{ marginTop: 10 }}>
-              {quoteSaving ? <Loader2 size={16} className="animate-spin"/> : <UserRound size={16}/>}
-              {quoteSaving ? 'Saving demo quote…' : 'Save this demo quote to my account'}
-            </button>
+            {isPublicDemoBuild ? (
+              <p className="checkout-browser-only">
+                <ShieldCheck size={16} />
+                This preview runs entirely in your browser. Saving quotes to a customer
+                account is disabled until secure account testing opens.
+              </p>
+            ) : (
+              <button className="btn btn-outline btn-full" disabled={submitting || quoteSaving}
+                onClick={() => void saveDemoQuote()} style={{ marginTop: 10 }}>
+                {quoteSaving ? <Loader2 size={16} className="animate-spin"/> : <UserRound size={16}/>}
+                {quoteSaving ? 'Saving demo quote…' : 'Save this demo quote to my account'}
+              </button>
+            )}
             {quoteSaved && <div className="alert" role="status">
               <strong><CheckCircle2 size={15} style={{ display: 'inline', verticalAlign: 'middle' }}/> Saved to your account</strong>
               Quote {quoteSaved.slice(0, 8)}. Not paid or activated. <Link href="/account">View saved quotes</Link>
@@ -309,7 +348,27 @@ export default function ConnectDashboard() {
             {quoteError && <div className="alert" role="alert" style={{ borderColor: '#aa5b5b', background: '#47202a', color: '#ffd0d0' }}>
               {quoteError} <Link href="/account" style={{ textDecoration: 'underline', color: '#ffffff' }}>Open account</Link>
             </div>}
-            {result ? <div className="alert" role="status"><strong><CheckCircle2 size={15} style={{ display: 'inline', verticalAlign: 'middle' }} /> {result.confirmation}</strong>Quote: {result.totalFormatted}. No real payment occurred. No eSIM or Wi-Fi access has been provisioned.</div> : null}
+            {result ? (
+              <section className="checkout-preview-receipt" role="status" aria-label="Illustrative checkout outcome">
+                <div className="checkout-preview-receipt-header">
+                  <CheckCircle2 size={22} />
+                  <div><strong>Preview completed</strong><small>{result.confirmation}</small></div>
+                </div>
+                <dl className="checkout-preview-receipt-rows">
+                  <div><dt>Sample plan</dt><dd>{result.plan}</dd></div>
+                  <div><dt>Connection type</dt><dd>{result.channel === 'wifi' ? 'Wi-Fi' : 'Mobile eSIM'}</dd></div>
+                  {result.selectedHotspotName && <div><dt>Proposed hotspot</dt><dd>{result.selectedHotspotName}</dd></div>}
+                  <div><dt>Quantity</dt><dd>{result.quantity}</dd></div>
+                  <div className="checkout-preview-receipt-total"><dt>Illustrative total</dt><dd>{result.totalFormatted}</dd></div>
+                </dl>
+                <p className="checkout-preview-receipt-notice">
+                  <ShieldCheck size={16} />
+                  No money charged. No account or order created. No hotspot access,
+                  mobile data or eSIM profile issued. This preview disappears when
+                  you close or reload the page.
+                </p>
+              </section>
+            ) : null}
             {error ? <div className="alert" style={{ borderColor: '#aa5b5b', background: '#47202a', color: '#ffd0d0' }} role="alert">{error}</div> : null}
           </div>
         </div>

@@ -200,3 +200,26 @@ h1 { font-size:clamp(42px,5.3vw,75px); line-height:1.07; letter-spacing:-3.4px; 
   .nav-actions .nav-account-link { display:inline-flex; padding:10px 11px; }
   .nav-actions > .btn-primary { display:none; }
 }
+
+/* Ephemeral, browser-only checkout receipt for public development preview. */
+.checkout-browser-only { display:flex;align-items:flex-start;gap:9px;padding:12px 14px;margin:12px 0 0;border:1px solid #31566b;border-radius:11px;color:#a8cadb;background:#0b2332;font-size:12px;line-height:1.7; }
+.checkout-browser-only svg { color:#83e7d4;flex:none;margin-top:2px; }
+.checkout-preview-receipt { margin-top:18px;padding:17px;border:1px solid #4a9e85;border-radius:15px;background:linear-gradient(145deg,#143a39,#0c2731);color:#ecfff8;box-shadow:0 10px 34px #00101655; }
+.checkout-preview-receipt-header { display:flex;gap:11px;align-items:flex-start;margin-bottom:15px; }
+.checkout-preview-receipt-header > svg {flex:none;color:#92f7dd;}
+.checkout-preview-receipt-header strong { display:block;font-size:15px; }
+.checkout-preview-receipt-header small {display:block;color:#bce9dc;line-height:1.5;font-size:10px;margin-top:4px;letter-spacing:.02em;}
+.checkout-preview-receipt-rows { display:grid;gap:0;margin:0;border:1px solid #3a6866;border-radius:11px;overflow:hidden;background:#0a242b; }
+.checkout-preview-receipt-rows > div { padding:11px 12px;display:flex;align-items:center;justify-content:space-between;gap:13px;border-bottom:1px solid #244e52; }
+.checkout-preview-receipt-rows > div:last-child {border-bottom:0;}
+.checkout-preview-receipt-rows dt {flex-shrink:0;color:#aacbd1;font-size:11px;}
+.checkout-preview-receipt-rows dd {margin:0;font-weight:700;text-align:right;font-size:12px;overflow-wrap:anywhere;}
+.checkout-preview-receipt-rows .checkout-preview-receipt-total {background:#154343;}
+.checkout-preview-receipt-total dd {font-size:17px;color:#a4f8dc;}
+.checkout-preview-receipt-notice {display:flex;gap:9px;color:#c4dedf;line-height:1.6;font-size:11px;margin:14px 0 0;}
+.checkout-preview-receipt-notice svg {flex:none;color:#7ce5d5;margin-top:1px;}
+@media (max-width:520px) {
+  .modal-backdrop {padding:calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom));}
+  .modal-card {width:100%;max-height:calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));padding:22px 18px;}
+  .checkout-preview-receipt-rows > div {align-items:flex-start;}
+}
