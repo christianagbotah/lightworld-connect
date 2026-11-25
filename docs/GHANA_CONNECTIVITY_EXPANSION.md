@@ -42,3 +42,7 @@ assumptions must be replaced with measured throughput and site survey results.
 It does not identify actual coverage, choose equipment, create a site, or grant
 network access. No residential ISP resale or public installation is authorized
 by this document.
+
+## Power feasibility
+
+The network planner also estimates continuous loads, daily energy, nominal battery Wh/Ah for a chosen backup duration, and daily-energy solar array watts under explicit efficiency and sun-hour assumptions. This is not a certified electrical design: seasonal weather, surge, recharge after outages, grounding, wiring, protection and battery chemistry require field engineering.

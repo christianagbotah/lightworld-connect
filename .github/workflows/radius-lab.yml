@@ -18,4 +18,14 @@ jobs:
       - name: Build disposable FreeRADIUS lab image
         run: docker build --pull -t lwc-radius-ci ops/radius-lab
       - name: Exercise real RADIUS server on isolated loopback
-        run: docker run --rm --network none --cap-drop ALL --cap-add SETUID --cap-add SETGID --cap-add CHOWN --cap-add DAC_OVERRIDE --security-opt no-new-privileges --memory 512m --pids-limit 128 lwc-radius-ci
+        run: |
+          set -euo pipefail
+          docker image inspect lwc-radius-ci --format 'Image entrypoint: {{json .Config.Entrypoint}}'
+          cid=$(docker create --network none --cap-drop ALL --cap-add SETUID --cap-add SETGID --cap-add CHOWN --cap-add DAC_OVERRIDE --security-opt no-new-privileges --memory 512m --pids-limit 128 --entrypoint /bin/bash lwc-radius-ci -c 'echo "RADIUS lab entrypoint reached"; exec /bin/bash /usr/local/bin/lwc-radius-lab')
+          trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
+          docker inspect "$cid" --format 'Network: {{.HostConfig.NetworkMode}}'
+          if ! docker start -a "$cid"; then
+            docker inspect "$cid" --format 'State: {{json .State}}'
+            exit 1
+          fi
+          test "$(docker inspect "$cid" --format '{{.State.ExitCode}}')" = 0

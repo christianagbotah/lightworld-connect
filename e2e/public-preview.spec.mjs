@@ -181,3 +181,14 @@ test('community network planner recalculates capacity without sending private or
   await expect(page.getByText('Enter valid whole-number assumptions within the indicated ranges.')).toBeVisible();
   expect(writes).toEqual([]);
 });
+
+
+test('community power planner estimates battery and solar from editable loads',async({page})=>{
+  await page.goto('/network-planner');
+  await expect(page.getByText('Nominal battery estimate: 2250 Wh / 94 Ah')).toBeVisible();
+  await expect(page.getByText('Daily-energy solar estimate: 720 W')).toBeVisible();
+  await page.getByLabel('Required battery backup hours').fill('24');
+  await expect(page.getByText('Nominal battery estimate: 4500 Wh / 188 Ah')).toBeVisible();
+  await page.getByLabel('Assumed peak sun hours per day').fill('0');
+  await expect(page.getByText('Enter valid power assumptions.')).toBeVisible();
+});
