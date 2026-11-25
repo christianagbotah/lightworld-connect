@@ -67,7 +67,14 @@ test('offsite CLI stays blocked when repository is unconfigured, without exporti
   const tool=resolve(import.meta.dirname,'../ops/pilot-offsite.mjs');
   const result=spawnSync(process.execPath,[tool,'status'],{encoding:'utf8'});
   assert.equal(result.status,1);
-  assert.match(result.stdout,/BLOCKED: offsite restore not recently verified/);
+  if (process.getuid?.() === 0) {
+    assert.match(result.stdout,/BLOCKED: offsite restore not recently verified/);
+  } else {
+    // GitHub Actions runs without root; that must fail closed *before*
+    // attempting to read private repository or backup credentials.
+    assert.equal(result.stdout,'');
+    assert.match(result.stderr,/BLOCKED: independent pilot offsite backup/);
+  }
   const source=readFileSync(tool,'utf8');
   assert.match(source,/restic/);
   assert.match(source,/hashRestoredArchive/);
