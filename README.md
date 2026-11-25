@@ -405,3 +405,14 @@ directory. Webuzo's generated Nginx virtual host uses a persistent
 per-domain Next.js proxy configuration, with Let's Encrypt SSL synchronized
 at renewal. No parallel manual Nginx virtual host or duplicate app directory
 is required.
+
+### Isolated pilot authentication and PostgreSQL foundation (25 November 2026)
+
+The public demo remains read-only. A separate localhost-only PostgreSQL 18
+pilot database now has all 31 migrations, three distinct non-superuser logins,
+tenant RLS and verified restricted grants. Nine private authentication flow
+checks and nine separate database-role tests passed. A bounded daily local
+backup and a verified temporary-database restore drill are in place; **offsite
+backups, verified email delivery, independent security review and public
+login activation are not complete**. See the [isolated pilot operations and
+security runbook](docs/ISOLATED_PILOT_POSTGRES_2026-11-25.md).
