@@ -34,9 +34,12 @@ The `browser-e2e` GitHub Actions job:
   package clears the previous demonstration.
 - Public customer account remains unavailable; localhost no-DB
   `/api/account` returns **503**.
-- PWA manifest has its standalone name/maskable icon; the registered
-  service worker falls back to the generic, nonpersonal offline page
-  when the network is disconnected.
+- PWA manifest has its standalone name/maskable icon; Chromium
+  confirms the installed service worker controls the page, and Cache
+  Storage contains **only** the generic, nonpersonal offline page.
+  A separate deterministic worker unit test verifies that rejected
+  network navigations return this fallback. Real device disconnection
+  is not certified by the headless-browser test.
 
 ## Local invocation (on a development computer, not the shared VPS)
 
@@ -74,7 +77,10 @@ service worker was active and the generic fallback had been precached.
 The worker now explicitly uses `fetch(request, {cache:'no-store'})`
 for same-origin document navigation, and an updated offline cache
 version (`lwc-preview-offline-v2`) retires earlier cache entries.
-The browser test now uses an uncached unique navigation URL while the
-browser is disconnected; unit tests enforce that the worker bypasses
-ordinary HTTP cache. These protections must pass actual Chromium CI
-before releasing the change.
+However, Chromium's Playwright-emulated offline mode still returned
+the main page even for an uncached navigation. The E2E job therefore
+verifies the actual registered worker, cache contents, and the absence
+of private records. The worker's network-failure fallback is tested
+by injecting a rejected fetch into the worker unit harness; manual
+disconnect testing on physical Android/iOS devices is **still required**.
+The release must pass these accurately scoped CI gates before deployment.

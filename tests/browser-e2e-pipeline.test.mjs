@@ -31,7 +31,8 @@ test('tests use a real desktop and emulated Android browser with no account writ
   assert.match(suite,/setViewportSize/);
   assert.match(suite,/No money charged/);
   assert.match(suite,/expect\(writes\)\.toEqual\(\[\]\)/);
-  assert.match(suite,/setOffline\(true\)/);
+  assert.match(suite,/offline cache must contain only the generic page/);
+  assert.match(suite,/cache\.keys\(\)/);
   assert.match(suite,/account.*503/);
 });
 
