@@ -16,6 +16,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Test unsafe archives and checksum rejection
+        run: python3 ops/test-safe-runtime-extract.py
       - name: Recover and verify both approved demo bundles
         env:
           GH_TOKEN: ${{ github.token }}
@@ -29,13 +31,7 @@ jobs:
             name="lightworld-connect-development-demo-only-${sha:0:12}.tar.gz"
             gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$root/downloads" --pattern "$name" --pattern "$name.sha256" --pattern "$name.manifest.json"
             node ops/ci-artifact.mjs verify "$root/downloads/$name" "$sha"
-            python3 - "$root/downloads/$name" "$root/releases/$sha" <<'PY'
-          import pathlib, sys, tarfile
-          dst = pathlib.Path(sys.argv[2])
-          dst.mkdir()
-          with tarfile.open(sys.argv[1], 'r:gz') as archive:
-              archive.extractall(dst, filter='data')
-          PY
+            python3 ops/safe-runtime-extract.py "$root/downloads/$name" "$sha" "$root/releases/$sha" 
           done
       - name: Rehearse atomic selection, startup and rollback on isolated runner
         shell: bash
