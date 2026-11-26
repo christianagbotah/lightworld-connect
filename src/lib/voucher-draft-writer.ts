@@ -2,6 +2,7 @@ import {Pool} from 'pg';
 import {InputError} from './auth-policy';
 import {isUuid} from './console-policy';
 import {planVoucherBatch} from './wifi-voucher-policy';
+import {isRestrictedVoucherWriter} from './voucher-writer-privilege-policy';
 
 let pool:Pool|undefined;
 function writer(){
@@ -23,6 +24,11 @@ async function assertRestrictedVoucherConnection(db:import('pg').PoolClient,role
    SELECT current_user AS actual,session_user AS login,
     r.rolsuper OR r.rolbypassrls OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication AS elevated,
     current_setting('row_security') AS row_security,
+    EXISTS(SELECT 1 FROM pg_auth_members m WHERE m.member=r.oid) AS role_membership,
+    has_schema_privilege(current_user,'public','CREATE') AS schema_create,
+    EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+      WHERE n.nspname='public' AND c.relkind='S' AND
+       (pg_has_role(current_user,c.relowner,'MEMBER') OR has_sequence_privilege(current_user,c.oid,'USAGE,SELECT,UPDATE'))) AS sequence_access,
     EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
       WHERE n.nspname='public' AND c.relkind IN ('r','p') AND
       (pg_has_role(current_user,c.relowner,'MEMBER') OR
@@ -34,7 +40,7 @@ async function assertRestrictedVoucherConnection(db:import('pg').PoolClient,role
     has_function_privilege(current_user,'public.lwc_create_voucher_draft(text,uuid,uuid,integer,integer,integer,integer,integer)','EXECUTE') AS permitted
    FROM pg_roles r WHERE r.rolname=current_user
   `)).rows[0];
- if(!status||status.actual!==role||status.login!==role||status.elevated||status.unsafe||status.row_security!=='on'||!status.permitted)
+ if(!isRestrictedVoucherWriter(status,role))
   throw new InputError('Voucher draft service unavailable.',503);
 
 }
