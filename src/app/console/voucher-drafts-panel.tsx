@@ -1,6 +1,7 @@
 'use client';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import VoucherReviewPanel from './voucher-review-panel';
+import VoucherStockPanel from './voucher-stock-panel';
 import {planVoucherBatch} from '@/lib/wifi-voucher-policy';
 type Draft={id:string;quantity:number;unitPricePesewas:number;allowanceMiB:number;validityMinutes:number;commissionBps:number;grossPesewas:string;commissionPesewas:string;netPesewas:string;createdAt:string};
 type Response={error?:string;drafts?:Draft[];developmentOnly?:boolean;paymentVerified?:boolean;voucherIssued?:boolean;networkActivated?:boolean};
@@ -78,6 +79,7 @@ export default function VoucherDraftsPanel({organizationId,canCreate}:{organizat
     <p>Gross {money(d.grossPesewas)} · Commission {money(d.commissionPesewas)} · Net {money(d.netPesewas)}</p>
     <small>{new Date(d.createdAt).toLocaleString()}</small>
     <VoucherReviewPanel organizationId={organizationId} draftId={d.id}/>
+    <VoucherStockPanel organizationId={organizationId} draftId={d.id} canManage={canCreate}/>
    </article>)}
   </div>
   {canCreate?<form className="console-pilot-form" onSubmit={submit}>
