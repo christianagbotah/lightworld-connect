@@ -78,3 +78,57 @@ test('fixture redemption is single-use, tenant-scoped, server-clock enforced and
   await reject(sql,args(second),'28000');
  }finally{await db.query('ROLLBACK');db.release();await pool.end();}
 });
+
+test('competing database connections cannot create two fixture receipts',{skip:!process.env.TEST_DATABASE_URL,timeout:30000},async()=>{
+ const url=new URL(process.env.TEST_DATABASE_URL);
+ if(process.env.CI!=='true'||!['localhost','127.0.0.1'].includes(url.hostname)||url.pathname!=='/lightworld_connect_ci')
+  throw new Error('Disposable GitHub CI database required for committed concurrency fixtures');
+ const pool=new pg.Pool({connectionString:process.env.TEST_DATABASE_URL,max:3,connectionTimeoutMillis:5000,statement_timeout:10000});
+ const slug=randomUUID().replaceAll('-','').slice(0,16),role='lwc_redeem_race_'+slug;
+ const operator=randomUUID(),org=randomUUID(),site=randomUUID(),nas=randomUUID(),customer=randomUUID();
+ const token=randomBytes(32).toString('hex'),fixture=randomUUID(),replayFixture=randomUUID();
+ const sql='SELECT * FROM public.lwc_rehearse_fixture_redemption($1,$2,$3,$4,$5,$6,$7,$8)';
+ const args=(id,request)=>[token,org,id,site,nas,customer,request,0];
+ let roleCreated=false;
+ const setup=await pool.connect();
+ try{
+  await setup.query('BEGIN');
+  await setup.query('INSERT INTO customers(id,email,display_name,email_verified_at) VALUES($1,$2,$3,now())',[operator,'redeem-race-'+slug+'@example.invalid','Redemption race fixture']);
+  await setup.query("INSERT INTO customer_mfa(customer_id,secret_encrypted,enabled_at) VALUES($1,'fixture-only',now())",[operator]);
+  await setup.query("INSERT INTO customer_sessions(token_hash,customer_id,expires_at,mfa_verified_at) VALUES($1,$2,now()+interval '1 day',now())",[token,operator]);
+  await setup.query("INSERT INTO organizations(id,name,kind,status) VALUES($1,$2,'partner','pending')",[org,'Redemption race '+slug]);
+  await setup.query("INSERT INTO organization_memberships(organization_id,customer_id,role) VALUES($1,$2,'partner_admin')",[org,operator]);
+  for(const id of [fixture,replayFixture])
+   await setup.query("INSERT INTO wifi_voucher_redemption_fixtures(id,organization_id,fixture_site_id,fixture_nas_id,allowance_mib,issued_at,expires_at,simulated_payment_verified,simulated_site_approved,simulated_nas_approved,simulated_agent_registered) VALUES($1,$2,$3,$4,1024,clock_timestamp()-interval '1 minute',clock_timestamp()+interval '1 hour',true,true,true,true)",[id,org,site,nas]);
+  await setup.query('CREATE ROLE '+role+' NOLOGIN NOBYPASSRLS');
+  await setup.query('GRANT EXECUTE ON FUNCTION public.lwc_rehearse_fixture_redemption(text,uuid,uuid,uuid,uuid,uuid,uuid,integer) TO '+role);
+  await setup.query('COMMIT');roleCreated=true;
+ }catch(e){await setup.query('ROLLBACK');await pool.end().catch(()=>{});throw e;}
+ finally{setup.release();}
+ async function run(input){
+  const db=await pool.connect();
+  try{
+   await db.query('BEGIN');
+   await db.query('SET LOCAL ROLE '+role);
+   const result=(await db.query(sql,input)).rows[0];
+   await db.query('COMMIT');
+   return result;
+  }catch(e){await db.query('ROLLBACK');throw e;}
+  finally{db.release();}
+ }
+ try{
+  const distinct=await Promise.all([run(args(fixture,randomUUID())),run(args(fixture,randomUUID()))]);
+  assert.deepEqual(distinct.map(r=>r.outcome).sort(),['eligible_fixture','not_eligible']);
+  const identicalInput=args(replayFixture,randomUUID());
+  const identical=await Promise.all([run(identicalInput),run(identicalInput)]);
+  assert.deepEqual(identical.map(r=>r.outcome).sort(),['eligible_fixture','replayed_fixture']);
+  assert.equal(identical[0].receipt_id,identical[1].receipt_id);
+  for(const r of [...distinct,...identical])for(const flag of ['payment_verified','entitlement_created','network_activated'])assert.equal(r[flag],false);
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM wifi_voucher_fixture_receipts WHERE organization_id=$1',[org])).rows[0].n,2);
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM audit_events WHERE organization_id=$1 AND action='console.voucher.fixture.redemption'",[org])).rows[0].n,2);
+ }finally{
+  // Immutable synthetic rows remain only in the disposable CI database.
+  try{if(roleCreated){await pool.query('REVOKE EXECUTE ON FUNCTION public.lwc_rehearse_fixture_redemption(text,uuid,uuid,uuid,uuid,uuid,uuid,integer) FROM '+role);await pool.query('DROP ROLE '+role);}}
+  finally{await pool.end();}
+ }
+});
