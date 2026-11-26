@@ -327,6 +327,14 @@ test('console roles prevent self-escalation, cross-partner access and live activ
       assert.equal(summary.body.available,1);
       assert.equal(summary.body.retired,2);
       assert.equal(summary.body.version,3);
+      assert.equal(summary.body.allocationCount,1);
+      assert.equal(summary.body.historyLimit,50);
+      assert.equal(summary.body.agentLimit,50);
+      assert.deepEqual(summary.body.allocations,[{id:winner.allocationId,quantity:2,agentCode:'ACCRA-001',agentLabel:'Accra market kiosk',state:'retired',latestVersion:3}]);
+      assert.ok(summary.body.eligibleAgents.some(agent=>agent.id===restored.body.agent.id));
+      assert.deepEqual(Object.keys(summary.body.allocations[0]).sort(),['agentCode','agentLabel','id','latestVersion','quantity','state'].sort());
+      assert.ok(summary.body.eligibleAgents.every(agent=>Object.keys(agent).sort().join(',')==='code,id,label'));
+
       for(const flag of ['voucherIssued','deliveryPerformed','paymentVerified','networkActivated'])assert.equal(summary.body[flag],false);
       assert.equal((await request(stock,{cookie:outsider.cookie})).status,403);
       const stockAudit=await pool.query("SELECT count(*)::int AS n FROM audit_events WHERE entity_id=$1 AND action LIKE 'console.voucher.stock.%'",[winner.allocationId]);
