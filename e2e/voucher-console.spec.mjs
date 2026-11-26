@@ -2,18 +2,30 @@ import {test,expect} from '@playwright/test';
 const org='10000000-0000-4000-8000-000000000001';
 const customer='10000000-0000-4000-8000-000000000002';
 const flags={developmentOnly:true,paymentVerified:false,voucherIssued:false,networkActivated:false};
-async function setup(page,role){
+async function setup(page,role,{initialReview}={}){
  const organization={id:org,name:'Fixture partner',kind:'partner',status:'pending',contactEmail:null,websiteUrl:null,supportPhone:null,addressText:null,role,createdAt:'2026-01-01T00:00:00Z'};
  const requests=[];
- let drafts=[];
+ const fixtureDraft={id:'fixture-draft',quantity:50,unitPricePesewas:500,allowanceMiB:1024,validityMinutes:1440,commissionBps:1250,grossPesewas:'25000',commissionPesewas:'3125',netPesewas:'21875',createdAt:'2026-01-01T00:00:00Z'};
+ let drafts=initialReview?[fixtureDraft]:[];
+ let reviewState=initialReview||'draft';
+ const reviewRequests=[];
+ const reviewFlags={...flags,approvalIsRehearsal:true,issuanceAuthorized:false};
  let agents=[];
  const agentFlags={developmentOnly:true,commercialSalesEnabled:false,payoutEnabled:false,networkActivated:false};
  await page.route('**/api/console/**',async route=>{
   const path=new URL(route.request().url()).pathname;
-  if(path==='/api/console/self')return route.fulfill({json:{principal:{customerId:customer,email:'fixture@example.invalid',displayName:'Fixture user',platformAdmin:false,recentlyAuthenticated:true,memberships:[{organizationId:org,organizationName:organization.name,role}]}}});
+  if(path==='/api/console/self')return route.fulfill({json:{principal:{customerId:customer,email:'fixture@example.invalid',displayName:'Fixture user',platformAdmin:role==='platform_admin',recentlyAuthenticated:true,memberships:[{organizationId:org,organizationName:organization.name,role}]}}});
   if(path==='/api/console/organizations')return route.fulfill({json:{organizations:[organization]}});
   if(path.endsWith('/sites'))return route.fulfill({json:{sites:[]}});
   if(path.endsWith('/members'))return route.fulfill({json:{members:[]}});
+  if(path.endsWith('/review')){
+   const version=reviewState==='draft'?0:reviewState==='submitted'?1:2;
+   if(route.request().method()==='GET')return route.fulfill({json:{...reviewFlags,state:reviewState,version,canSubmit:role==='partner_admin'&&reviewState==='draft',canReview:role==='platform_admin'&&reviewState==='submitted',canCancel:role==='partner_admin'&&['draft','submitted'].includes(reviewState)}});
+   const payload=route.request().postDataJSON();
+   reviewRequests.push(payload);
+   reviewState=({submit:'submitted',approve:'approved',reject:'rejected',cancel:'cancelled'})[payload.action];
+   return route.fulfill({status:201,json:{...reviewFlags,state:reviewState,version:version+1}});
+  }
   if(path.endsWith('/voucher-agents')){
    if(route.request().method()==='GET')return route.fulfill({json:{...agentFlags,agents,limit:50}});
    const payload=route.request().postDataJSON();
@@ -33,7 +45,7 @@ async function setup(page,role){
   return route.fulfill({status:404,json:{error:'Unexpected fixture route'}});
  });
  await page.goto('/console');
- return {panel:page.getByRole('region',{name:'Wi-Fi voucher draft management'}),requests};
+ return {panel:page.getByRole('region',{name:'Wi-Fi voucher draft management'}),requests,reviewRequests};
 }
 test('fixture manager saves draft and reuses request ID after temporary error',async({page})=>{
  const {panel,requests}=await setup(page,'partner_admin');
@@ -85,4 +97,33 @@ test('fixture viewer has no agent mutation controls',async({page})=>{
  const panel=page.getByRole('region',{name:'Voucher agent registry'});
  await expect(panel.getByText('Read-only agent registry access.')).toBeVisible();
  await expect(panel.getByRole('button',{name:'Register agent'})).toHaveCount(0);
+});
+
+test('fixture maker submits batch review without issuing access',async({page})=>{
+ const {panel,reviewRequests}=await setup(page,'partner_admin',{initialReview:'draft'});
+ await panel.getByRole('button',{name:'View batch review'}).click();
+ await expect(panel.getByText('Review state: draft')).toBeVisible();
+ await expect(panel.getByRole('button',{name:'Approve rehearsal'})).toHaveCount(0);
+ page.once('dialog',d=>d.accept());
+ await panel.getByRole('button',{name:'Submit for review'}).click();
+ await expect(panel.getByText('Review state: submitted')).toBeVisible();
+ expect(reviewRequests).toHaveLength(1);
+ expect(reviewRequests[0]).toMatchObject({action:'submit',expectedVersion:0});
+});
+test('fixture platform reviewer approves a submitted rehearsal',async({page})=>{
+ const {panel,reviewRequests}=await setup(page,'platform_admin',{initialReview:'submitted'});
+ await panel.getByRole('button',{name:'View batch review'}).click();
+ await expect(panel.getByText('Review state: submitted')).toBeVisible();
+ await expect(panel.getByRole('button',{name:'Submit for review'})).toHaveCount(0);
+ page.once('dialog',d=>d.accept());
+ await panel.getByRole('button',{name:'Approve rehearsal'}).click();
+ await expect(panel.getByText('Review state: approved')).toBeVisible();
+ await expect(panel.getByRole('button',{name:'Approve rehearsal'})).toHaveCount(0);
+ expect(reviewRequests[0]).toMatchObject({action:'approve',expectedVersion:1});
+});
+test('fixture viewer can inspect review but cannot mutate',async({page})=>{
+ const {panel}=await setup(page,'partner_viewer',{initialReview:'submitted'});
+ await panel.getByRole('button',{name:'View batch review'}).click();
+ await expect(panel.getByText('Review state: submitted')).toBeVisible();
+ for(const name of ['Submit for review','Approve rehearsal','Reject rehearsal','Cancel draft review'])await expect(panel.getByRole('button',{name})).toHaveCount(0);
 });

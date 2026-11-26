@@ -11,5 +11,6 @@ try{
  await db.query('GRANT EXECUTE ON FUNCTION public.lwc_create_voucher_draft(text,uuid,uuid,integer,integer,integer,integer,integer) TO lwc_ci_voucher_writer');
  await db.query('GRANT EXECUTE ON FUNCTION public.lwc_list_voucher_drafts(text,uuid) TO lwc_ci_voucher_writer');
  await db.query('GRANT EXECUTE ON FUNCTION public.lwc_record_voucher_agent(text,uuid,uuid,text,text,text,integer),public.lwc_list_voucher_agents(text,uuid) TO lwc_ci_voucher_writer');
+ await db.query('GRANT EXECUTE ON FUNCTION public.lwc_record_voucher_review(text,uuid,uuid,uuid,text,integer),public.lwc_get_voucher_review(text,uuid,uuid) TO lwc_ci_voucher_writer');
  await db.query('COMMIT');
 }catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();await pool.end();}

@@ -123,3 +123,37 @@ async function agentOperation(sessionHash:string,org:string,raw?:Record<string,u
 }
 export const listVoucherAgents=(sessionHash:string,org:string)=>agentOperation(sessionHash,org);
 export const recordVoucherAgent=(sessionHash:string,org:string,raw:Record<string,unknown>)=>agentOperation(sessionHash,org,raw);
+
+const reviewFlags={developmentOnly:true,approvalIsRehearsal:true,issuanceAuthorized:false,voucherIssued:false,paymentVerified:false,networkActivated:false} as const;
+type ReviewRow={draft_id:string;review_id?:string;state:string;version:number;replayed?:boolean;can_submit?:boolean;can_review?:boolean;can_cancel?:boolean};
+async function reviewOperation(sessionHash:string,org:string,draft:string,raw?:Record<string,unknown>){
+ if(!/^[a-f0-9]{64}$/.test(sessionHash))throw new InputError('Sign in again.',401);
+ if(!isUuid(org)||!isUuid(draft))throw new InputError('Invalid organization or draft identifier.');
+ if(raw){
+  const allowed=new Set(['requestId','action','expectedVersion']);
+  if(Object.keys(raw).some(k=>!allowed.has(k))||typeof raw.requestId!=='string'||!isUuid(raw.requestId)||
+   typeof raw.action!=='string'||!['submit','approve','reject','cancel'].includes(raw.action)||
+   (raw.expectedVersion!==0&&raw.expectedVersion!==1))
+   throw new InputError('Invalid review request.');
+ }
+ const {pool,role}=writer();
+ const db=await pool.connect();
+ try{
+  await assertRestrictedVoucherConnection(db,role);
+  const r=(raw?await db.query<ReviewRow>('SELECT * FROM public.lwc_record_voucher_review($1,$2,$3,$4,$5,$6)',
+   [sessionHash,org,draft,raw.requestId,raw.action,raw.expectedVersion]):
+   await db.query<ReviewRow>('SELECT * FROM public.lwc_get_voucher_review($1,$2,$3)',[sessionHash,org,draft])).rows[0];
+  if(!r)throw new Error('Missing voucher review response.');
+  return {...reviewFlags,draftId:r.draft_id,state:r.state,version:r.version,
+   ...(raw?{reviewId:r.review_id,replayed:r.replayed===true}:{canSubmit:r.can_submit===true,canReview:r.can_review===true,canCancel:r.can_cancel===true})};
+ }catch(e){
+  const code=(e as {code?:string})?.code;
+  if(code==='28000')throw new InputError('Sign in again with verified MFA.',401);
+  if(code==='42501')throw new InputError('Review action is not authorized.',403);
+  if(code==='23505')throw new InputError('Review state or request conflicts. Refresh and retry.',409);
+  if(code==='22023')throw new InputError('Invalid review request.');
+  throw e;
+ }finally{db.release();}
+}
+export const getVoucherReview=(sessionHash:string,org:string,draft:string)=>reviewOperation(sessionHash,org,draft);
+export const recordVoucherReview=(sessionHash:string,org:string,draft:string,raw:Record<string,unknown>)=>reviewOperation(sessionHash,org,draft,raw);
