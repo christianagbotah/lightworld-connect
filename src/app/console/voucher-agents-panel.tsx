@@ -75,7 +75,7 @@ export default function VoucherAgentsPanel({organizationId,canManage}:{organizat
    {canManage?<form className="console-pilot-form" onSubmit={submit}>
     <h4>Register development agent</h4>
     <div className="console-pilot-grid">
-     <label>Agent code<input required pattern="[A-Z0-9][A-Z0-9\\-]{2,31}" minLength={3} maxLength={32} disabled={busy} value={code} onChange={e=>setCode(e.target.value.toUpperCase())}/></label>
+     <label>Agent code<input required pattern="[A-Z0-9][A-Z0-9\-]{2,31}" minLength={3} maxLength={32} disabled={busy} value={code} onChange={e=>setCode(e.target.value.toUpperCase())}/></label>
      <label>Public business label<input required minLength={3} maxLength={80} disabled={busy} value={label} onChange={e=>setLabel(e.target.value)}/></label>
     </div>
     <button type="submit" className="console-small-button" disabled={busy}>{busy?'Saving…':'Register agent'}</button>
