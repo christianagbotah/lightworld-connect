@@ -13,6 +13,7 @@ test('restricted draft procedure authorizes, audits and idempotently replays est
  const a=randomUUID(),b=randomUUID(),orgA=randomUUID(),orgB=randomUUID(),request=randomUUID();
  const tokenA=randomBytes(32).toString('hex'),tokenB=randomBytes(32).toString('hex');
  const call='SELECT * FROM public.lwc_create_voucher_draft($1,$2,$3,$4,$5,$6,$7,$8)';
+ const list='SELECT * FROM public.lwc_list_voucher_drafts($1,$2)';
  const args=[tokenA,orgA,request,3,101,1024,1440,1000];
  async function reject(sql,params,code){
   await db.query('SAVEPOINT expected_failure');
@@ -30,8 +31,10 @@ test('restricted draft procedure authorizes, audits and idempotently replays est
   await db.query('CREATE ROLE '+role+' NOLOGIN NOBYPASSRLS');
   await db.query('SET LOCAL ROLE '+role);
   await reject(call,args,'42501');
+  await reject(list,[tokenA,orgA],'42501');
   await db.query('RESET ROLE');
   await db.query('GRANT EXECUTE ON FUNCTION public.lwc_create_voucher_draft(text,uuid,uuid,integer,integer,integer,integer,integer) TO '+role);
+  await db.query('GRANT EXECUTE ON FUNCTION public.lwc_list_voucher_drafts(text,uuid) TO '+role);
   await db.query('SET LOCAL ROLE '+role);
   await reject('SELECT * FROM wifi_voucher_batch_drafts',[],'42501');
   await reject('SELECT * FROM customer_sessions',[],'42501');
@@ -45,6 +48,13 @@ test('restricted draft procedure authorizes, audits and idempotently replays est
   assert.deepEqual([first.gross_pesewas,first.commission_pesewas,first.net_pesewas],['303','30','273']);
   const replay=(await db.query(call,args)).rows[0];
   assert.deepEqual(replay,{...first,created:false});
+  const history=(await db.query(list,[tokenB,orgA])).rows;
+  assert.equal(history.length,1);
+  assert.equal(history[0].draft_id,first.draft_id);
+  assert.equal(history[0].net_pesewas,'273');
+  assert.equal((await db.query(list,[tokenB,orgB])).rowCount,0);
+  await reject(list,[tokenA,orgB],'42501');
+  await reject(list,['a'.repeat(64),orgA],'28000');
   await reject(call,[...args.slice(0,3),4,...args.slice(4)],'23505');
   await db.query('RESET ROLE');
   assert.equal((await db.query("SELECT count(*)::int AS n FROM audit_events WHERE actor_id=$1 AND action='console.voucher.draft.create'",[a])).rows[0].n,1);
@@ -60,5 +70,6 @@ test('restricted draft procedure authorizes, audits and idempotently replays est
   await db.query("UPDATE customer_sessions SET created_at=now(),revoked_at=now() WHERE token_hash=$1",[tokenA]);
   await db.query('SET LOCAL ROLE '+role);
   await reject(call,args,'28000');
+  await reject(list,[tokenA,orgA],'28000');
  }finally{await db.query('ROLLBACK');db.release();await pool.end();}
 });
