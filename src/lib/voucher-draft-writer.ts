@@ -84,3 +84,42 @@ export async function listVoucherDrafts(sessionHash:string,organizationId:string
   throw e;
  }finally{db.release();}
 }
+
+type AgentRow={agent_id:string;agent_code:string;display_label:string;status:string;version:number;replayed?:boolean;created_at?:Date};
+const agentFlags={developmentOnly:true,commercialSalesEnabled:false,payoutEnabled:false,networkActivated:false} as const;
+function renderAgent(r:AgentRow){return {id:r.agent_id,code:r.agent_code,label:r.display_label,status:r.status,version:r.version,...(r.created_at?{createdAt:r.created_at.toISOString()}:{})};}
+async function agentOperation(sessionHash:string,org:string,raw?:Record<string,unknown>){
+ if(!/^[a-f0-9]{64}$/.test(sessionHash))throw new InputError('Sign in again.',401);
+ if(!isUuid(org))throw new InputError('Invalid organization identifier.');
+ if(raw){
+  const allowed=new Set(['requestId','code','label','action','expectedVersion']);
+  if(Object.keys(raw).some(k=>!allowed.has(k))||typeof raw.requestId!=='string'||!isUuid(raw.requestId)||
+   typeof raw.code!=='string'||!/^[A-Z0-9][A-Z0-9-]{2,31}$/.test(raw.code)||
+   !['register','suspend','reinstate'].includes(String(raw.action))||typeof raw.action!=='string'||
+   typeof raw.expectedVersion!=='number'||!Number.isInteger(raw.expectedVersion)||raw.expectedVersion<0||raw.expectedVersion>2147483646||
+   (raw.action==='register'?(raw.expectedVersion!==0||typeof raw.label!=='string'||raw.label!==raw.label.trim()||raw.label.length<3||raw.label.length>80||/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(raw.label)||/(?:password|secret|token|api\s*key)\s*[:=]/i.test(raw.label)):(raw.expectedVersion===0||raw.label!==undefined)))
+   throw new InputError('Invalid agent event.');
+ }
+ const {pool,role}=writer();
+ const db=await pool.connect();
+ try{
+  await assertRestrictedVoucherConnection(db,role);
+  if(raw){
+   const r=(await db.query<AgentRow>('SELECT * FROM public.lwc_record_voucher_agent($1,$2,$3,$4,$5,$6,$7)',
+    [sessionHash,org,raw.requestId,raw.code,raw.label??null,raw.action,raw.expectedVersion])).rows[0];
+   if(!r)throw new Error('Missing agent event.');
+   return {...agentFlags,agent:renderAgent(r),replayed:r.replayed===true};
+  }
+  const result=await db.query<AgentRow>('SELECT * FROM public.lwc_list_voucher_agents($1,$2)',[sessionHash,org]);
+  return {...agentFlags,agents:result.rows.map(renderAgent),limit:50};
+ }catch(e){
+  const code=(e as {code?:string})?.code;
+  if(code==='28000')throw new InputError('Sign in again with verified MFA.',401);
+  if(code==='42501')throw new InputError('Organization access required.',403);
+  if(code==='23505')throw new InputError('Agent state or request conflicts. Refresh before retrying.',409);
+  if(code==='22023')throw new InputError('Invalid agent event.');
+  throw e;
+ }finally{db.release();}
+}
+export const listVoucherAgents=(sessionHash:string,org:string)=>agentOperation(sessionHash,org);
+export const recordVoucherAgent=(sessionHash:string,org:string,raw:Record<string,unknown>)=>agentOperation(sessionHash,org,raw);
