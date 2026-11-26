@@ -10,7 +10,8 @@ export type ApprovalActor={
  organizationStatus:'pending'|'active'|'suspended';recentVerifiedMfa:boolean;
 };
 export class VoucherApprovalError extends Error {
- constructor(message:string,readonly status:400|403|409){super(message);}
+ readonly status:400|403|409;
+ constructor(message:string,status:400|403|409){super(message);this.status=status;}
 }
 const uuid=(s:unknown)=>typeof s==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 export function rehearseVoucherApproval(snapshot:ApprovalSnapshot,actor:ApprovalActor,action:ApprovalAction,expectedVersion:number){
