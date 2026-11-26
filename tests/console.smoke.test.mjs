@@ -223,6 +223,29 @@ test('console roles prevent self-escalation, cross-partner access and live activ
       assert.equal(empty.status,200);
       assert.deepEqual(empty.body.drafts,[]);
 
+      // The runtime connection must fail closed on new privileges, including
+      // NOINHERIT memberships which would otherwise permit SET ROLE.
+      const guardRole='lwc_ci_voucher_writer';
+      const extraRole='lwc_ci_voucher_guard_fixture';
+      await pool.query('CREATE ROLE '+extraRole+' NOLOGIN');
+      try{
+        await pool.query('GRANT '+extraRole+' TO '+guardRole);
+        try{assert.equal((await request(path,{cookie:manager.cookie})).status,503);}
+        finally{await pool.query('REVOKE '+extraRole+' FROM '+guardRole);}
+      }finally{await pool.query('DROP ROLE '+extraRole);}
+      assert.equal((await request(path,{cookie:manager.cookie})).status,200);
+      await pool.query('GRANT CREATE ON SCHEMA public TO '+guardRole);
+      try{assert.equal((await request(path,{cookie:manager.cookie})).status,503);}
+      finally{await pool.query('REVOKE CREATE ON SCHEMA public FROM '+guardRole);}
+      await pool.query('CREATE SEQUENCE public.lwc_ci_voucher_guard_fixture_seq');
+      try{
+        await pool.query('GRANT USAGE ON SEQUENCE public.lwc_ci_voucher_guard_fixture_seq TO '+guardRole);
+        try{assert.equal((await request(path,{cookie:manager.cookie})).status,503);}
+        finally{await pool.query('REVOKE USAGE ON SEQUENCE public.lwc_ci_voucher_guard_fixture_seq FROM '+guardRole);}
+      }finally{await pool.query('DROP SEQUENCE public.lwc_ci_voucher_guard_fixture_seq');}
+      assert.equal((await request(path,{cookie:manager.cookie})).status,200);
+
+
     }
 
     // Administrator-only, non-mutating observation of the disposable
