@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import Link from 'next/link';
+import VoucherPlanner from './voucher-planner';
 import { estimateSitePower, type SitePowerInput } from '@/lib/site-power';
 import { estimateSiteCapacity, type SiteCapacityInput } from '@/lib/site-capacity';
 
@@ -73,6 +74,7 @@ export default function NetworkPlanner(){
       </div>
       <p>This is not an electrical design or equipment recommendation. A qualified installer must check actual load, startup surge, seasonal irradiance, battery chemistry, protection, wiring, inverter sizing and recharge margin after outages.</p>
     </section>
+    <VoucherPlanner />
     <p style={{marginTop:20}}>A site survey, measured RF coverage and throughput, commercial backhaul permission, power planning and regulatory authorization are required. This planner does not create a site or enable service.</p>
   </main>;
 }
