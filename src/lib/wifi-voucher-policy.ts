@@ -32,7 +32,7 @@ export function rehearseVoucherRedemption(input:Record<string,unknown>) {
   const expiresAt=integer(input.expiresAtMs,1,8640000000000000,'Expiry time');
   const now=integer(input.nowMs,0,8640000000000000,'Rehearsal time');
   if(expiresAt<=issuedAt||now<issuedAt)throw new InputError('Invalid simulated voucher timeline.');
-  const outcome=input.state==='revoked'?'revoked':input.state==='redeemed'?'already_redeemed':
+  const outcome:'revoked'|'already_redeemed'|'expired'|'eligible_for_simulation'=input.state==='revoked'?'revoked':input.state==='redeemed'?'already_redeemed':
     now>=expiresAt?'expired':'eligible_for_simulation';
   return {outcome,developmentOnly:true as const,redeemed:false as const,
     paymentVerified:false as const,networkActivated:false as const};
