@@ -70,6 +70,9 @@ jobs:
       LWC_PROFILE_WRITER_ROLE: lwc_ci_profile_writer
       LWC_PROFILE_WRITER_DATABASE_URL: postgresql://lwc_ci_profile_writer:ci_profile_writer_test_password_2026_54829@127.0.0.1:5432/lightworld_connect_ci
       LWC_CI_PROFILE_WRITER_PASSWORD: ci_profile_writer_test_password_2026_54829
+      LWC_VOUCHER_DRAFT_WRITER_ROLE: lwc_ci_voucher_writer
+      LWC_VOUCHER_DRAFT_WRITER_DATABASE_URL: postgresql://lwc_ci_voucher_writer:ci_voucher_fixture_only_password_2026@127.0.0.1:5432/lightworld_connect_ci
+      LWC_CI_VOUCHER_WRITER_PASSWORD: ci_voucher_fixture_only_password_2026
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -89,6 +92,8 @@ jobs:
           CI: 'true'
           LWC_ALLOW_CI_PROFILE_WRITER: 'yes'
         run: node scripts/provision-ci-profile-writer.mjs
+      - name: Provision disposable voucher writer
+        run: node scripts/provision-ci-voucher-writer.mjs
       - name: Verify unit and database transactions
         env:
           LWC_ALLOW_CI_ESIM_OUTBOX: 'yes'
@@ -98,6 +103,7 @@ jobs:
       - name: Exercise account, email, quotes and role permissions on loopback
         env:
           APP_ORIGIN: http://127.0.0.1:3100
+          LWC_VOUCHER_DRAFT_ENABLED: 'yes'
           PAYMENT_SANDBOX_ENABLED: 'yes'
           PAYMENT_SANDBOX_LOOPBACK_ONLY: 'yes'
           PAYMENT_SANDBOX_SIGNING_KEY: 'ci_internal_sandbox_test_signing_key_not_for_prod_2026'
