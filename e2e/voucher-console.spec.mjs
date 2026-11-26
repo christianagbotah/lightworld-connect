@@ -9,6 +9,11 @@ async function setup(page,role,{initialReview}={}){
  let drafts=initialReview?[fixtureDraft]:[];
  let reviewState=initialReview||'draft';
  const reviewRequests=[];
+ const stockRequests=[];
+ const stockFlags={...flags,stockIsRehearsal:true,deliveryPerformed:false};
+ let stockVersion=0;
+ let allocations=[];
+ const stockAgent={id:'10000000-0000-4000-8000-000000000099',code:'ACCRA-099',label:'Market kiosk'};
  const reviewFlags={...flags,approvalIsRehearsal:true,issuanceAuthorized:false};
  let agents=[];
  const agentFlags={developmentOnly:true,commercialSalesEnabled:false,payoutEnabled:false,networkActivated:false};
@@ -18,6 +23,22 @@ async function setup(page,role,{initialReview}={}){
   if(path==='/api/console/organizations')return route.fulfill({json:{organizations:[organization]}});
   if(path.endsWith('/sites'))return route.fulfill({json:{sites:[]}});
   if(path.endsWith('/members'))return route.fulfill({json:{members:[]}});
+  if(path.endsWith('/stock')){
+   if(reviewState!=='approved')return route.fulfill({status:409,json:{error:'Approved rehearsal required'}});
+   if(route.request().method()==='GET'){
+    const sum=state=>allocations.filter(a=>a.state===state).reduce((n,a)=>n+a.quantity,0);
+    const reserved=sum('reserved'),uncertain=sum('uncertain'),delivered=sum('delivered'),released=sum('released'),retired=sum('retired');
+    return route.fulfill({json:{...stockFlags,version:stockVersion,approvedQuantity:50,available:50-reserved-uncertain-delivered-retired,reserved,uncertain,delivered,released,retired,allocationCount:allocations.length,allocations,eligibleAgents:[stockAgent],historyLimit:50,agentLimit:50}});
+   }
+   const payload=route.request().postDataJSON();
+   stockRequests.push(payload);
+   if(stockRequests.length===1)return route.fulfill({status:503,json:{error:'Temporary stock failure'}});
+   stockVersion++;
+   const state=({reserve:'reserved',release:'released',mark_uncertain:'uncertain',confirm_delivery:'delivered',retire:'retired'})[payload.action];
+   if(payload.action==='reserve')allocations.push({id:payload.allocationId,quantity:payload.quantity,agentCode:stockAgent.code,agentLabel:stockAgent.label,state,latestVersion:stockVersion});
+   else allocations=allocations.map(a=>a.id===payload.allocationId?{...a,state,latestVersion:stockVersion}:a);
+   return route.fulfill({status:201,json:{...stockFlags,state,version:stockVersion,replayed:false}});
+  }
   if(path.endsWith('/review')){
    const version=reviewState==='draft'?0:reviewState==='submitted'?1:2;
    if(route.request().method()==='GET')return route.fulfill({json:{...reviewFlags,state:reviewState,version,canSubmit:role==='partner_admin'&&reviewState==='draft',canReview:role==='platform_admin'&&reviewState==='submitted',canCancel:role==='partner_admin'&&['draft','submitted'].includes(reviewState)}});
@@ -45,7 +66,7 @@ async function setup(page,role,{initialReview}={}){
   return route.fulfill({status:404,json:{error:'Unexpected fixture route'}});
  });
  await page.goto('/console');
- return {panel:page.getByRole('region',{name:'Wi-Fi voucher draft management'}),requests,reviewRequests};
+ return {panel:page.getByRole('region',{name:'Wi-Fi voucher draft management'}),requests,reviewRequests,stockRequests};
 }
 test('fixture manager saves draft and reuses request ID after temporary error',async({page})=>{
  const {panel,requests}=await setup(page,'partner_admin');
@@ -120,4 +141,36 @@ test('fixture viewer can inspect review but cannot mutate',async({page})=>{
  await panel.getByRole('button',{name:'View batch review'}).click();
  await expect(panel.getByText('Review state: submitted')).toBeVisible();
  for(const name of ['Submit for review','Approve rehearsal','Reject rehearsal','Cancel draft review'])await expect(panel.getByRole('button',{name})).toHaveCount(0);
+});
+
+test('fixture stock manager retries identical request and quarantines allocation',async({page})=>{
+ const {panel,stockRequests}=await setup(page,'partner_admin',{initialReview:'approved'});
+ await panel.getByRole('button',{name:'View stock inventory'}).click();
+ const stock=panel.getByRole('region',{name:'Voucher stock rehearsal'});
+ await expect(stock.getByText('No allocations yet.')).toBeVisible();
+ await stock.getByLabel('Registered agent').selectOption('10000000-0000-4000-8000-000000000099');
+ await stock.getByLabel('Units',{exact:true}).fill('12');
+ page.once('dialog',d=>d.accept());
+ await stock.getByRole('button',{name:'Reserve stock',exact:true}).click();
+ await expect(stock.getByRole('alert')).toHaveText('Temporary stock failure');
+ await stock.getByRole('button',{name:'Reserve stock',exact:true}).click();
+ await expect(stock.getByText('ACCRA-099 · Market kiosk')).toBeVisible();
+ expect(stockRequests[0]).toEqual(stockRequests[1]);
+ page.once('dialog',d=>d.accept());
+ await stock.getByRole('button',{name:'Mark uncertain'}).click();
+ await expect(stock.getByText('Uncertain stock cannot be released or reused.')).toBeVisible();
+ await expect(stock.getByRole('button',{name:'Release',exact:true})).toHaveCount(0);
+ page.once('dialog',d=>d.accept());
+ await stock.getByRole('button',{name:'Retire',exact:true}).click();
+ await expect(stock.getByText('Retired',{exact:true}).last()).toBeVisible();
+ await expect(stock.getByRole('button',{name:'Retire',exact:true})).toHaveCount(0);
+ expect(stockRequests.map(x=>x.action)).toEqual(['reserve','reserve','mark_uncertain','retire']);
+});
+test('fixture stock viewer cannot reserve or change allocations',async({page})=>{
+ const {panel,stockRequests}=await setup(page,'partner_viewer',{initialReview:'approved'});
+ await panel.getByRole('button',{name:'View stock inventory'}).click();
+ const stock=panel.getByRole('region',{name:'Voucher stock rehearsal'});
+ await expect(stock.getByText('Read-only inventory access.')).toBeVisible();
+ await expect(stock.getByRole('button',{name:'Reserve stock',exact:true})).toHaveCount(0);
+ expect(stockRequests).toHaveLength(0);
 });
