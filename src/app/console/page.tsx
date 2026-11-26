@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
+import { summarizeSiteSurvey, surveyKeys } from '../../lib/site-survey-summary';
 import {
   ArrowLeft, ArrowRight, Building2, CheckCircle2, CircleAlert, ClipboardList,
   KeyRound, Loader2, LockKeyhole, Plus, RadioTower, RefreshCcw,
@@ -860,9 +861,14 @@ export default function OperationsConsole() {
                                 <span>Estimated peak users: {site.feasibility.estimatedPeakUsers ?? 'Not assessed'}</span>
                               </div>}
                               <details className="console-site-review-history">
-                                <summary>Site survey · {(site.surveys??[]).filter(item=>item.finding==='reported_suitable').length}/6 reported suitable</summary>
-                                <p>Self-reported observations only; not installation approval.</p>
-                                {['host_permission','backhaul_feasibility','power_feasibility','rf_coverage','installation_safety','community_demand'].map(checkKey=>{
+                                <summary>Site survey · {summarizeSiteSurvey(site.surveys).state}</summary>
+                                <div className="console-site-review-note">
+                                  <strong>{summarizeSiteSurvey(site.surveys).suitable.length}/6 reported suitable · {summarizeSiteSurvey(site.surveys).blocked.length} blocked · {summarizeSiteSurvey(site.surveys).outstanding.length} outstanding</strong>
+                                  {summarizeSiteSurvey(site.surveys).blocked.length>0&&<span>Reported blockers: {summarizeSiteSurvey(site.surveys).blocked.map(key=>key.replaceAll("_"," ")).join(", ")}</span>}
+                                  {summarizeSiteSurvey(site.surveys).outstanding.length>0&&<span>Still to assess: {summarizeSiteSurvey(site.surveys).outstanding.map(key=>key.replaceAll("_"," ")).join(", ")}</span>}
+                                  <span>Self-reported observations only. Independent review is required; this does not approve installation or activate service.</span>
+                                </div>
+                                {surveyKeys.map(checkKey=>{
                                   const prior=site.surveys?.find(item=>item.checkKey===checkKey);
                                   return <div key={checkKey} className="console-site-review-note">
                                     <strong>{checkKey.replaceAll('_',' ')} · {(prior?.finding??'not_assessed').replaceAll('_',' ')}</strong>
