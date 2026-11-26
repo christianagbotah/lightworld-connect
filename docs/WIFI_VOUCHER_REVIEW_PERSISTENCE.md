@@ -1,0 +1,6 @@
+# Voucher review persistence (development-only)
+Migration 0038 depends on migration 0037 and the restricted session authorization helper. This stacked branch is based on PR #19, not the integration branch; PR #19 must pass CI and merge before retargeting this PR. Independently review consistency with the pure policy in PR #20. No live migration or issuance.
+
+A draft maker submits/cancels before terminal review; only an independent platform administrator may approve/reject. Server rechecks email, MFA, current membership/staff role, organization status, tenant ownership and expected version. Request IDs replay only matching actor/draft/action/version. Immutable review events and audit commit together under the organization lock. Review flags explicitly deny issuance, payments and network access.
+
+The restricted GET/POST review API is disabled by default; the console lazily loads review state per draft and shows only server-authorized controls. CI-only grants, migration inventory and isolated HTTP tests cover unauthorized/self review, duplicate concurrent submit, stale state, terminal states, privacy and immutable events. Full PostgreSQL/HTTP/browser execution, direct role negative tests, browser review acceptance, durable retry and rate limiting remain outstanding. No live grants, payment, code generation or deployment.
