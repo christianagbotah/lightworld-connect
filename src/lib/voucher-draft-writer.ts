@@ -159,7 +159,7 @@ export const getVoucherReview=(sessionHash:string,org:string,draft:string)=>revi
 export const recordVoucherReview=(sessionHash:string,org:string,draft:string,raw:Record<string,unknown>)=>reviewOperation(sessionHash,org,draft,raw);
 
 const stockFlags={developmentOnly:true,stockIsRehearsal:true,voucherIssued:false,deliveryPerformed:false,paymentVerified:false,networkActivated:false} as const;
-type StockRow={event_id?:string;allocation_id?:string;state?:string;version:number;replayed?:boolean;approved_quantity?:number;available?:string;reserved?:string;uncertain?:string;delivered?:string;released?:string;retired?:string};
+type StockRow={event_id?:string;allocation_id?:string;state?:string;version:number;replayed?:boolean;approved_quantity?:number;available?:string;reserved?:string;uncertain?:string;delivered?:string;released?:string;retired?:string;allocation_count?:number;allocations?:unknown[];eligible_agents?:unknown[]};
 async function stockOperation(sessionHash:string,org:string,draft:string,raw?:Record<string,unknown>){
  if(!/^[a-f0-9]{64}$/.test(sessionHash))throw new InputError('Sign in again.',401);
  if(!isUuid(org)||!isUuid(draft))throw new InputError('Invalid organization or draft identifier.');
@@ -181,7 +181,7 @@ async function stockOperation(sessionHash:string,org:string,draft:string,raw?:Re
    await db.query<StockRow>('SELECT * FROM public.lwc_get_voucher_stock($1,$2,$3)',[sessionHash,org,draft])).rows[0];
   if(!r)throw new Error('Missing stock response.');
   return {...stockFlags,version:r.version,...(raw?{eventId:r.event_id,allocationId:r.allocation_id,state:r.state,replayed:r.replayed===true}:
-   {approvedQuantity:r.approved_quantity,available:Number(r.available),reserved:Number(r.reserved),uncertain:Number(r.uncertain),delivered:Number(r.delivered),released:Number(r.released),retired:Number(r.retired)})};
+   {approvedQuantity:r.approved_quantity,available:Number(r.available),reserved:Number(r.reserved),uncertain:Number(r.uncertain),delivered:Number(r.delivered),released:Number(r.released),retired:Number(r.retired),allocationCount:r.allocation_count,allocations:r.allocations,eligibleAgents:r.eligible_agents,historyLimit:50,agentLimit:50})};
  }catch(e){
   const code=(e as {code?:string})?.code;
   if(code==='28000')throw new InputError('Sign in again with verified MFA.',401);
