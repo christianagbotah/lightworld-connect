@@ -1,0 +1,48 @@
+import {test,expect} from '@playwright/test';
+const org='10000000-0000-4000-8000-000000000001';
+const customer='10000000-0000-4000-8000-000000000002';
+const flags={developmentOnly:true,paymentVerified:false,voucherIssued:false,networkActivated:false};
+async function setup(page,role){
+ const organization={id:org,name:'Fixture partner',kind:'partner',status:'pending',contactEmail:null,websiteUrl:null,supportPhone:null,addressText:null,role,createdAt:'2026-01-01T00:00:00Z'};
+ const requests=[];
+ let drafts=[];
+ await page.route('**/api/console/**',async route=>{
+  const path=new URL(route.request().url()).pathname;
+  if(path==='/api/console/self')return route.fulfill({json:{principal:{customerId:customer,email:'fixture@example.invalid',displayName:'Fixture user',platformAdmin:false,recentlyAuthenticated:true,memberships:[{organizationId:org,organizationName:organization.name,role}]}}});
+  if(path==='/api/console/organizations')return route.fulfill({json:{organizations:[organization]}});
+  if(path.endsWith('/sites'))return route.fulfill({json:{sites:[]}});
+  if(path.endsWith('/members'))return route.fulfill({json:{members:[]}});
+  if(path.endsWith('/voucher-drafts')){
+   if(route.request().method()==='GET')return route.fulfill({json:{...flags,limit:50,drafts}});
+   const payload=route.request().postDataJSON();
+   requests.push(payload);
+   if(requests.length===1)return route.fulfill({status:503,json:{error:'Fixture temporary failure'}});
+   const draft={id:'fixture-draft',quantity:50,unitPricePesewas:500,allowanceMiB:1024,validityMinutes:1440,commissionBps:1250,grossPesewas:'25000',commissionPesewas:'3125',netPesewas:'21875',createdAt:'2026-01-01T00:00:00Z'};
+   drafts=[draft];
+   return route.fulfill({status:201,json:{...flags,id:draft.id,created:true}});
+  }
+  return route.fulfill({status:404,json:{error:'Unexpected fixture route'}});
+ });
+ await page.goto('/console');
+ return {panel:page.getByRole('region',{name:'Wi-Fi voucher draft management'}),requests};
+}
+test('fixture manager saves draft and reuses request ID after temporary error',async({page})=>{
+ const {panel,requests}=await setup(page,'partner_admin');
+ await expect(panel.getByText('No voucher drafts yet.')).toBeVisible();
+ await expect(panel.getByText('Gross ₵250.00 · Commission ₵31.25 · Net ₵218.75',{exact:true})).toBeVisible();
+ const save=panel.getByRole('button',{name:'Save development estimate'});
+ await save.click();
+ await expect(panel.getByRole('alert')).toHaveText('Fixture temporary failure');
+ await save.click();
+ await expect(panel.getByText('Draft saved. No voucher was issued and no payment or access was created.')).toBeVisible();
+ await expect(panel.getByText('50 vouchers · ₵5.00 each')).toBeVisible();
+ expect(requests).toHaveLength(2);
+ expect(requests[0]).toEqual(requests[1]);
+});
+test('fixture viewer sees history but cannot create a draft',async({page})=>{
+ const {panel,requests}=await setup(page,'partner_viewer');
+ await expect(panel.getByText('No voucher drafts yet.')).toBeVisible();
+ await expect(panel.getByText('Read-only access.',{exact:false})).toBeVisible();
+ await expect(panel.getByRole('button',{name:'Save development estimate'})).toHaveCount(0);
+ expect(requests).toHaveLength(0);
+});
