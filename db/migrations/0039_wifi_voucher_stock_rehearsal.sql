@@ -17,7 +17,7 @@ CREATE TABLE public.wifi_voucher_stock_events(
  allocation_id uuid NOT NULL,
  actor_id uuid NOT NULL REFERENCES public.customers(id),
  request_id uuid NOT NULL,
- version integer NOT NULL CHECK(version BETWEEN 1 AND 3000),
+ version integer NOT NULL CHECK(version BETWEEN 1 AND 4000),
  action text NOT NULL CHECK(action IN ('reserve','release','mark_uncertain','confirm_delivery','retire')),
  state text NOT NULL CHECK(state IN ('reserved','released','uncertain','delivered','retired')),
  created_at timestamptz NOT NULL DEFAULT now(),
@@ -47,7 +47,7 @@ DECLARE v_actor uuid;v_limit integer;v_version integer;v_count integer;v_committ
 BEGIN
  IF p_org IS NULL OR p_draft IS NULL OR p_allocation IS NULL OR p_request IS NULL OR
  p_action IS NULL OR p_action NOT IN ('reserve','release','mark_uncertain','confirm_delivery','retire') OR
- p_expected IS NULL OR p_expected NOT BETWEEN 0 AND 2999 OR
+ p_expected IS NULL OR p_expected NOT BETWEEN 0 AND 3999 OR
  (p_action='reserve' AND (p_agent IS NULL OR p_quantity IS NULL OR p_quantity NOT BETWEEN 1 AND 1000)) OR
  (p_action<>'reserve' AND (p_agent IS NOT NULL OR p_quantity IS NOT NULL)) THEN
   RAISE EXCEPTION 'Invalid stock event' USING ERRCODE='22023';END IF;
@@ -99,3 +99,28 @@ BEGIN
 END;
 $$;
 REVOKE ALL ON FUNCTION public.lwc_record_voucher_stock(text,uuid,uuid,uuid,uuid,text,integer,uuid,integer) FROM PUBLIC;
+
+CREATE FUNCTION public.lwc_get_voucher_stock(p_session text,p_org uuid,p_draft uuid)
+RETURNS TABLE(approved_quantity integer,version integer,available bigint,reserved bigint,uncertain bigint,delivered bigint,released bigint,retired bigint)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE v_quantity integer; v_version integer;v_reserved bigint;v_uncertain bigint;v_delivered bigint;v_released bigint;v_retired bigint;
+BEGIN
+ PERFORM public.lwc_authorize_agent_registry(p_session,p_org,false);
+ SELECT d.quantity INTO v_quantity FROM public.wifi_voucher_batch_drafts d WHERE d.organization_id=p_org AND d.id=p_draft;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Batch unavailable' USING ERRCODE='42501';END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.wifi_voucher_draft_reviews r WHERE r.draft_id=p_draft AND r.version=2 AND r.state='approved') THEN
+  RAISE EXCEPTION 'Approved rehearsal required' USING ERRCODE='23505';END IF;
+ SELECT coalesce(max(e.version),0) INTO v_version FROM public.wifi_voucher_stock_events e WHERE e.draft_id=p_draft;
+ SELECT coalesce(sum(a.quantity) FILTER(WHERE latest.state='reserved'),0),
+ coalesce(sum(a.quantity) FILTER(WHERE latest.state='uncertain'),0),
+ coalesce(sum(a.quantity) FILTER(WHERE latest.state='delivered'),0),
+ coalesce(sum(a.quantity) FILTER(WHERE latest.state='released'),0),
+ coalesce(sum(a.quantity) FILTER(WHERE latest.state='retired'),0)
+ INTO v_reserved,v_uncertain,v_delivered,v_released,v_retired
+ FROM public.wifi_voucher_stock_allocations a JOIN LATERAL
+ (SELECT e.state FROM public.wifi_voucher_stock_events e WHERE e.allocation_id=a.id ORDER BY e.version DESC LIMIT 1) latest ON true
+ WHERE a.draft_id=p_draft;
+ RETURN QUERY SELECT v_quantity,v_version,v_quantity-v_reserved-v_uncertain-v_delivered-v_retired,v_reserved,v_uncertain,v_delivered,v_released,v_retired;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.lwc_get_voucher_stock(text,uuid,uuid) FROM PUBLIC;
