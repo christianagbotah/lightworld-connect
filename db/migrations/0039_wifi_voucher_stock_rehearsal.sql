@@ -101,7 +101,7 @@ $$;
 REVOKE ALL ON FUNCTION public.lwc_record_voucher_stock(text,uuid,uuid,uuid,uuid,text,integer,uuid,integer) FROM PUBLIC;
 
 CREATE FUNCTION public.lwc_get_voucher_stock(p_session text,p_org uuid,p_draft uuid)
-RETURNS TABLE(approved_quantity integer,version integer,available bigint,reserved bigint,uncertain bigint,delivered bigint,released bigint,retired bigint)
+RETURNS TABLE(approved_quantity integer,version integer,available bigint,reserved bigint,uncertain bigint,delivered bigint,released bigint,retired bigint,allocation_count integer,allocations jsonb,eligible_agents jsonb)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE v_quantity integer; v_version integer;v_reserved bigint;v_uncertain bigint;v_delivered bigint;v_released bigint;v_retired bigint;
 BEGIN
@@ -120,7 +120,18 @@ BEGIN
  FROM public.wifi_voucher_stock_allocations a JOIN LATERAL
  (SELECT e.state FROM public.wifi_voucher_stock_events e WHERE e.allocation_id=a.id ORDER BY e.version DESC LIMIT 1) latest ON true
  WHERE a.draft_id=p_draft;
- RETURN QUERY SELECT v_quantity,v_version,v_quantity-v_reserved-v_uncertain-v_delivered-v_retired,v_reserved,v_uncertain,v_delivered,v_released,v_retired;
+ RETURN QUERY SELECT v_quantity,v_version,v_quantity-v_reserved-v_uncertain-v_delivered-v_retired,v_reserved,v_uncertain,v_delivered,v_released,v_retired,
+ (SELECT count(*)::integer FROM public.wifi_voucher_stock_allocations a WHERE a.organization_id=p_org AND a.draft_id=p_draft),
+ (SELECT coalesce(jsonb_agg(to_jsonb(item) ORDER BY item."latestVersion" DESC),'[]'::jsonb) FROM
+   (SELECT a.id,a.quantity,g.agent_code AS "agentCode",g.display_label AS "agentLabel",latest.state,latest.version AS "latestVersion"
+    FROM public.wifi_voucher_stock_allocations a
+    JOIN public.wifi_voucher_agents g ON g.id=a.agent_id AND g.organization_id=a.organization_id
+    JOIN LATERAL (SELECT e.state,e.version FROM public.wifi_voucher_stock_events e WHERE e.allocation_id=a.id ORDER BY e.version DESC LIMIT 1) latest ON true
+    WHERE a.organization_id=p_org AND a.draft_id=p_draft ORDER BY latest.version DESC LIMIT 50) item),
+ (SELECT coalesce(jsonb_agg(to_jsonb(item) ORDER BY item.code,item.id),'[]'::jsonb) FROM
+   (SELECT a.id,a.agent_code AS code,a.display_label AS label FROM public.wifi_voucher_agents a
+    JOIN LATERAL (SELECT e.status FROM public.wifi_voucher_agent_events e WHERE e.agent_id=a.id ORDER BY e.version DESC LIMIT 1) latest ON true
+    WHERE a.organization_id=p_org AND latest.status='registered' ORDER BY a.agent_code,a.id LIMIT 50) item);
 END;
 $$;
 REVOKE ALL ON FUNCTION public.lwc_get_voucher_stock(text,uuid,uuid) FROM PUBLIC;
