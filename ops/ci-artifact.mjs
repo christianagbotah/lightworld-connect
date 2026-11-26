@@ -30,19 +30,36 @@ export function safeArchivePath(member) {
 // Next.js can place traced dependency symlinks inside standalone. Only
 // dereference those resolving to existing source files INSIDE this checkout.
 export function validateSourceLinks(folder, checkoutRoot) {
-  const approvedRoot = realpathSync(checkoutRoot) + sep;
-  for (const entry of readdirSync(folder, { withFileTypes: true })) {
-    if (!safeArchivePath(entry.name)) throw new Error('Disallowed source entry: ' + entry.name);
-    const full = join(folder, entry.name);
-    const stat = lstatSync(full);
+  const checkout = realpathSync(checkoutRoot);
+  const approvedRoot = checkout + sep;
+  const ancestors = new Set();
+  function walk(path) {
+    const stat = lstatSync(path);
     if (stat.isSymbolicLink()) {
-      const resolved = realpathSync(full);
-      if (!resolved.startsWith(approvedRoot)) {
-        throw new Error('Standalone dependency link escapes approved checkout: ' + entry.name);
+      const target = realpathSync(path);
+      if (!target.startsWith(approvedRoot)) {
+        throw new Error('Standalone dependency link escapes approved checkout: ' + basename(path));
       }
-    } else if (stat.isDirectory()) validateSourceLinks(full, checkoutRoot);
-    else if (!stat.isFile()) throw new Error('Unsupported special source entry: ' + entry.name);
+      if (!safeArchivePath(relative(checkout, target))) {
+        throw new Error('Disallowed dependency link target: ' + basename(path));
+      }
+      // A directory alias may conceal nested external or secret aliases.
+      walk(target);
+      return;
+    }
+    if (stat.isDirectory()) {
+      const canonical = realpathSync(path);
+      if (ancestors.has(canonical)) throw new Error('Cyclic source directory alias: ' + basename(path));
+      ancestors.add(canonical);
+      try {
+        for (const entry of readdirSync(path, { withFileTypes: true })) {
+          if (!safeArchivePath(entry.name)) throw new Error('Disallowed source entry: ' + entry.name);
+          walk(join(path, entry.name));
+        }
+      } finally { ancestors.delete(canonical); }
+    } else if (!stat.isFile()) throw new Error('Unsupported special source entry: ' + basename(path));
   }
+  walk(folder);
 }
 
 /**
@@ -74,6 +91,7 @@ export function materializeExternalBundleLinks(folder, bundleRoot, sourceRoot, d
       if (!safeArchivePath(sourceRelative) || !allowedDependencies.some((prefix) => sourceRelative.startsWith(prefix))) {
         throw new Error('Dependency alias does not point to an approved module: ' + entry.name);
       }
+      validateSourceLinks(target, sourceRoot);
       unlinkSync(full); // Only removes this disposable staging symlink.
       cpSync(target, full, { recursive: true, dereference: true, force: false });
       if (lstatSync(full).isDirectory()) materializeExternalBundleLinks(full, bundleRoot, sourceRoot, depth + 1);
@@ -147,7 +165,10 @@ function packageDevelopmentArtifact() {
     mkdirSync(join(staging, '.next'), { recursive: true });
     validateSourceLinks(staticFiles, root);
     cpSync(staticFiles, join(staging, '.next', 'static'), { recursive: true, dereference: true, force: false });
-    if (existsSync(join(root, 'public'))) cpSync(join(root, 'public'), join(staging, 'public'), { recursive: true, force: false });
+    if (existsSync(join(root, 'public'))) {
+      validateSourceLinks(join(root, 'public'), root);
+      cpSync(join(root, 'public'), join(staging, 'public'), { recursive: true, force: false });
+    }
     const manifest = {
       schemaVersion: 1, application: app, artifactKind: kind, sourceSha: sha,
       demoMode: true, productionAllowed: false, networkActivationAllowed: false,

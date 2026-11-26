@@ -43,9 +43,7 @@ permission to run real services.
 
 ## Local disk cleanup (one project only)
 
-The current Lightworld Connect checkout is a development checkout and not
-running as a service. Node dependencies and build output can be regenerated
-in GitHub Actions, so the following command removes only `node_modules/`,
+**Current operational correction (2026-11-26): the canonical path is serving the restricted development demo via systemd, with its working directory inside `.next/standalone`. Do not run the cleanup apply command on this live path.** The following historical tool is for a verified *unserved* checkout only and removes only `node_modules/`,
 `.next/`, and `tsconfig.tsbuildinfo` from this **exact** checkout:
 
 ```bash
@@ -62,6 +60,8 @@ or release history. **Do not run against any actively deployed Next.js app**
 as its runtime may depend on the local build and dependencies.
 
 ## Future production deployment (not enabled)
+
+Restricted demo artifact deployment and rollback rehearsals exist; see the current execution backlog and runtime manifest for verified provenance. The demo is not a production service. Do not use the historical cleanup example as a cutover procedure.
 
 When all operational, legal and payment gates are independently satisfied,
 design a separately approved, audited **single-directory** cutover procedure
