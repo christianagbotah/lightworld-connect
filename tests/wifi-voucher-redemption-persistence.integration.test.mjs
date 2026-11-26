@@ -103,8 +103,8 @@ test('competing database connections cannot create two fixture receipts',{skip:!
   await setup.query('CREATE ROLE '+role+' NOLOGIN NOBYPASSRLS');
   await setup.query('GRANT EXECUTE ON FUNCTION public.lwc_rehearse_fixture_redemption(text,uuid,uuid,uuid,uuid,uuid,uuid,integer) TO '+role);
   await setup.query('COMMIT');roleCreated=true;
- }catch(e){await setup.query('ROLLBACK');await pool.end().catch(()=>{});throw e;}
- finally{setup.release();}
+ }catch(e){await setup.query('ROLLBACK');throw e;}
+ finally{setup.release();if(!roleCreated)await pool.end();}
  async function run(input){
   const db=await pool.connect();
   try{
