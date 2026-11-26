@@ -222,6 +222,48 @@ test('console roles prevent self-escalation, cross-partner access and live activ
       const empty=await request('/api/console/organizations/'+orgTwo+'/voucher-drafts',{cookie:admin.cookie});
       assert.equal(empty.status,200);
       assert.deepEqual(empty.body.drafts,[]);
+      const agents='/api/console/organizations/'+orgOne+'/voucher-agents';
+      const registration={requestId:randomUUID(),code:'ACCRA-001',label:'Accra market kiosk',action:'register',expectedVersion:0};
+      const send=(cookie,data=registration,includeOrigin=true)=>request(agents,{method:'POST',cookie,data,includeOrigin});
+      assert.equal((await send(undefined)).status,401);
+      assert.equal((await send(viewer.cookie)).status,403);
+      assert.equal((await send(manager.cookie,registration,false)).status,403);
+      assert.equal((await request('/api/console/organizations/'+orgTwo+'/voucher-agents',{method:'POST',cookie:manager.cookie,data:registration})).status,403);
+      const both=await Promise.all([send(manager.cookie),send(manager.cookie)]);
+      assert.deepEqual(both.map(r=>r.status).sort(),[200,201],JSON.stringify(both));
+      assert.equal(both[0].body.agent.id,both[1].body.agent.id);
+      assert.equal(both[0].body.agent.status,'registered');
+      assert.equal(both[0].body.agent.version,1);
+      assert.equal(both[0].body.commercialSalesEnabled,false);
+      assert.equal(both[0].body.payoutEnabled,false);
+      assert.equal(both[0].body.networkActivated,false);
+      assert.equal((await send(manager.cookie,{...registration,label:'Changed label'})).status,409);
+      assert.equal((await send(manager.cookie,{...registration,requestId:randomUUID()})).status,409);
+      const suspend={requestId:randomUUID(),code:registration.code,action:'suspend',expectedVersion:1};
+      const suspended=await send(manager.cookie,suspend);
+      assert.equal(suspended.status,201,JSON.stringify(suspended.body));
+      assert.equal(suspended.body.agent.status,'suspended');
+      assert.equal(suspended.body.agent.version,2);
+      assert.equal((await send(manager.cookie,suspend)).status,200);
+      const reinstate={requestId:randomUUID(),code:registration.code,action:'reinstate',expectedVersion:2};
+      assert.equal((await send(manager.cookie,{...reinstate,expectedVersion:1})).status,409);
+      const restored=await send(manager.cookie,reinstate);
+      assert.equal(restored.status,201,JSON.stringify(restored.body));
+      assert.equal(restored.body.agent.status,'registered');
+      assert.equal(restored.body.agent.version,3);
+      const listed=await request(agents,{cookie:viewer.cookie});
+      assert.equal(listed.status,200,JSON.stringify(listed.body));
+      assert.equal(listed.body.agents.length,1);
+      assert.equal(listed.body.agents[0].version,3);
+      assert.doesNotMatch(JSON.stringify(listed.body),/actorId|requestId|tokenHash|sessionHash/);
+      assert.equal((await request('/api/console/organizations/'+orgTwo+'/voucher-agents',{cookie:manager.cookie})).status,403);
+      assert.equal((await request(agents,{cookie:outsider.cookie})).status,403);
+      const events=await pool.query("SELECT count(*)::int AS n FROM wifi_voucher_agent_events WHERE agent_id=$1",[restored.body.agent.id]);
+      assert.equal(events.rows[0].n,3);
+      const audited=await pool.query("SELECT count(*)::int AS n FROM audit_events WHERE entity_id=$1 AND action LIKE 'console.voucher.agent.%'",[restored.body.agent.id]);
+      assert.equal(audited.rows[0].n,3);
+      await assert.rejects(pool.query("UPDATE wifi_voucher_agents SET display_label='Altered' WHERE id=$1",[restored.body.agent.id]),e=>e.code==='23514');
+
 
     }
 
