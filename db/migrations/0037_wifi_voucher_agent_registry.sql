@@ -69,8 +69,8 @@ DECLARE v_actor uuid; v_agent public.wifi_voucher_agents%ROWTYPE; v_event public
  v_status text; v_version integer;
 BEGIN
  IF p_request IS NULL OR p_code IS NULL OR p_code !~ '^[A-Z0-9][A-Z0-9-]{2,31}$' OR
- p_action IS NULL OR p_action NOT IN ('register','suspend','reinstate') OR p_expected IS NULL OR p_expected<0 OR
- (p_action='register' AND (p_expected<>0 OR p_label IS NULL OR p_label<>btrim(p_label) OR char_length(p_label) NOT BETWEEN 3 AND 80 OR p_label ~ '[[:cntrl:]]')) OR
+ p_action IS NULL OR p_action NOT IN ('register','suspend','reinstate') OR p_expected IS NULL OR p_expected<0 OR p_expected>2147483646 OR
+ (p_action='register' AND (p_expected<>0 OR p_label IS NULL OR p_label<>btrim(p_label) OR char_length(p_label) NOT BETWEEN 3 AND 80 OR p_label ~ '[[:cntrl:]]' OR p_label ~* '(password|secret|token|api[[:space:]]*key)[[:space:]]*[:=]')) OR
  (p_action<>'register' AND (p_expected=0 OR p_label IS NOT NULL)) THEN
   RAISE EXCEPTION 'Invalid agent event' USING ERRCODE='22023';
  END IF;
