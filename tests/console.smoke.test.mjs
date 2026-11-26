@@ -176,6 +176,35 @@ test('console roles prevent self-escalation, cross-partner access and live activ
     assert.equal((await request('/api/console/self', { cookie: manager.cookie })).body.principal.platformAdmin, false);
     assert.equal((await request('/api/console/self', { cookie: manager.cookie })).body.principal.memberships.length, 1);
 
+    // Restricted writer creates estimates only. Concurrent HTTP retries share one draft.
+    if(process.env.LWC_VOUCHER_DRAFT_ENABLED==='yes'){
+      const path='/api/console/organizations/'+orgOne+'/voucher-drafts';
+      const data={requestId:randomUUID(),currency:'GHS',quantity:3,unitPricePesewas:101,allowanceMiB:1024,validityMinutes:1440,commissionBps:1000};
+      const submit=(cookie,payload=data,includeOrigin=true)=>request(path,{method:'POST',cookie,data:payload,includeOrigin});
+      assert.equal((await submit(undefined)).status,401);
+      assert.equal((await submit(viewer.cookie)).status,403);
+      assert.equal((await submit(outsider.cookie)).status,403);
+      assert.equal((await submit(manager.cookie,data,false)).status,403);
+      assert.equal((await request('/api/console/organizations/'+orgTwo+'/voucher-drafts',{method:'POST',cookie:manager.cookie,data})).status,403);
+      const responses=await Promise.all([submit(manager.cookie),submit(manager.cookie)]);
+      assert.deepEqual(responses.map(r=>r.status).sort(),[200,201],JSON.stringify(responses));
+      assert.equal(responses[0].body.id,responses[1].body.id);
+      for(const {body} of responses){
+        assert.equal(body.grossPesewas,'303');
+        assert.equal(body.commissionPesewas,'30');
+        assert.equal(body.netPesewas,'273');
+        assert.equal(body.developmentOnly,true);
+        assert.equal(body.paymentVerified,false);
+        assert.equal(body.voucherIssued,false);
+        assert.equal(body.networkActivated,false);
+      }
+      assert.equal((await submit(manager.cookie,{...data,quantity:4})).status,409);
+      assert.equal((await submit(manager.cookie,{...data,requestId:randomUUID(),quantity:0})).status,400);
+      assert.equal((await submit(manager.cookie,{...data,activationCode:'fixture'})).status,400);
+      const draftAudit=await pool.query("SELECT count(*)::int AS n FROM audit_events WHERE entity_id=$1 AND action='console.voucher.draft.create'",[responses[0].body.id]);
+      assert.equal(draftAudit.rows[0].n,1);
+    }
+
     // Administrator-only, non-mutating observation of the disposable
     // provisioning outbox. Partner managers and viewers must not see it.
     const diagnosticPath = '/api/console/provisioning-diagnostics';
