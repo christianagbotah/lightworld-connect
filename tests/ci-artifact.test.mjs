@@ -114,3 +114,31 @@ test('CLI verification accepts matching synthetic bundle and rejects tampering',
     rmSync(working, { recursive: true, force: true });
   }
 });
+
+test('directory aliases cannot conceal nested external links, secret targets or cycles', () => {
+  const checkout=mkdtempSync(join(tmpdir(),'lwc-nested-links-'));
+  const outside=mkdtempSync(join(tmpdir(),'lwc-external-links-'));
+  try {
+    const standalone=join(checkout,'standalone');
+    const module=join(checkout,'node_modules','fixture');
+    mkdirSync(standalone);
+    mkdirSync(module,{recursive:true});
+    writeFileSync(join(module,'index.js'),'safe');
+    writeFileSync(join(checkout,'.env.local'),'fixture secret');
+    writeFileSync(join(outside,'private.txt'),'fixture external');
+    symlinkSync(module,join(standalone,'fixture'));
+    validateSourceLinks(standalone,checkout);
+    const alias=join(module,'hidden');
+    symlinkSync(join(outside,'private.txt'),alias);
+    assert.throws(()=>validateSourceLinks(standalone,checkout),/escapes approved checkout/);
+    rmSync(alias);
+    symlinkSync(join(checkout,'.env.local'),alias);
+    assert.throws(()=>validateSourceLinks(standalone,checkout),/Disallowed dependency link target/);
+    rmSync(alias);
+    symlinkSync(module,alias);
+    assert.throws(()=>validateSourceLinks(standalone,checkout),/Cyclic source directory alias/);
+  } finally {
+    rmSync(checkout,{recursive:true,force:true});
+    rmSync(outside,{recursive:true,force:true});
+  }
+});
