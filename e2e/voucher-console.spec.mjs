@@ -60,7 +60,13 @@ test('fixture manager registers and suspends agent records without commercial ac
  await setup(page,'partner_admin');
  const panel=page.getByRole('region',{name:'Voucher agent registry'});
  await expect(panel.getByText('No agents registered.')).toBeVisible();
- await panel.getByLabel('Agent code').fill('ACCRA-001');
+ const agentCode=panel.getByLabel('Agent code');
+ await agentCode.fill('ACCRA_001');
+ expect(await agentCode.evaluate(el=>el.validity.patternMismatch)).toBe(true);
+ await agentCode.fill('AB');
+ expect(await agentCode.evaluate(el=>el.validity.valid)).toBe(false);
+ await agentCode.fill('ACCRA-001');
+ expect(await agentCode.evaluate(el=>el.validity.valid)).toBe(true);
  await panel.getByLabel('Public business label').fill('Market kiosk');
  await panel.getByRole('button',{name:'Register agent'}).click();
  await expect(panel.getByText('Market kiosk')).toBeVisible();
