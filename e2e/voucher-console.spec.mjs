@@ -12,6 +12,7 @@ async function setup(page,role,{initialReview}={}){
  const stockRequests=[];
  const stockFlags={...flags,stockIsRehearsal:true,deliveryPerformed:false};
  let stockVersion=0;
+ const stockReceipts=new Map();
  let allocations=[];
  const stockAgent={id:'10000000-0000-4000-8000-000000000099',code:'ACCRA-099',label:'Market kiosk'};
  const reviewFlags={...flags,approvalIsRehearsal:true,issuanceAuthorized:false};
@@ -32,12 +33,21 @@ async function setup(page,role,{initialReview}={}){
    }
    const payload=route.request().postDataJSON();
    stockRequests.push(payload);
-   if(stockRequests.length===1)return route.fulfill({status:503,json:{error:'Temporary stock failure'}});
+   const previous=stockReceipts.get(payload.requestId);
+   if(previous){
+    if(JSON.stringify(previous.payload)!==JSON.stringify(payload))return route.fulfill({status:409,json:{error:'Request conflict'}});
+    return route.fulfill({status:200,json:{...previous.body,replayed:true}});
+   }
+   if(payload.expectedVersion!==stockVersion)return route.fulfill({status:409,json:{error:'Stock version changed'}});
    stockVersion++;
    const state=({reserve:'reserved',release:'released',mark_uncertain:'uncertain',confirm_delivery:'delivered',retire:'retired'})[payload.action];
    if(payload.action==='reserve')allocations.push({id:payload.allocationId,quantity:payload.quantity,agentCode:stockAgent.code,agentLabel:stockAgent.label,state,latestVersion:stockVersion});
    else allocations=allocations.map(a=>a.id===payload.allocationId?{...a,state,latestVersion:stockVersion}:a);
-   return route.fulfill({status:201,json:{...stockFlags,state,version:stockVersion,replayed:false}});
+   const body={...stockFlags,state,version:stockVersion,eventId:'fixture-stock-event-'+stockVersion,allocationId:payload.allocationId,replayed:false};
+   stockReceipts.set(payload.requestId,{payload,body});
+   // Commit the fixture mutation but simulate a lost response.
+   if(stockRequests.length===1)return route.fulfill({status:503,json:{error:'Temporary stock failure'}});
+   return route.fulfill({status:201,json:body});
   }
   if(path.endsWith('/review')){
    const version=reviewState==='draft'?0:reviewState==='submitted'?1:2;
@@ -159,8 +169,14 @@ test('fixture stock manager retries identical request and quarantines allocation
  page.once('dialog',d=>d.accept());
  await stock.getByRole('button',{name:'Reserve stock',exact:true}).click();
  await expect(stock.getByRole('alert')).toHaveText('Temporary stock failure');
- await stock.getByRole('button',{name:'Reserve stock',exact:true}).click();
+ await expect(stock.getByRole('button',{name:'Reserve stock',exact:true})).toBeDisabled();
+ await stock.getByRole('button',{name:'Refresh stock'}).click();
  await expect(stock.getByText('ACCRA-099 · Market kiosk')).toBeVisible();
+ await expect(stock.getByRole('button',{name:'Reserve stock',exact:true})).toBeDisabled();
+ await expect(stock.getByRole('button',{name:'Mark uncertain'})).toBeDisabled();
+ await stock.getByRole('button',{name:'Retry pending stock request'}).click();
+ await expect(stock.getByRole('button',{name:'Retry pending stock request'})).toHaveCount(0);
+ await expect(stock.getByText('ACCRA-099 · Market kiosk')).toHaveCount(1);
  expect(stockRequests[0]).toEqual(stockRequests[1]);
  page.once('dialog',d=>d.accept());
  await stock.getByRole('button',{name:'Mark uncertain'}).click();
