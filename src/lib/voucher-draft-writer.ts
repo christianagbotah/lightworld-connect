@@ -21,6 +21,8 @@ function writer(){
 export async function createVoucherDraft(sessionHash:string,organizationId:string,raw:Record<string,unknown>){
  if(!/^[a-f0-9]{64}$/.test(sessionHash))throw new InputError('Sign in again.',401);
  if(!isUuid(organizationId)||typeof raw.requestId!=='string'||!isUuid(raw.requestId))throw new InputError('Invalid organization or request identifier.');
+ const allowed=new Set(['requestId','currency','quantity','unitPricePesewas','allowanceMiB','validityMinutes','commissionBps']);
+ if(Object.keys(raw).some(key=>!allowed.has(key)))throw new InputError('Unsupported voucher draft field.');
  const p=planVoucherBatch(raw);
  const {pool,role}=writer();
  const db=await pool.connect();
