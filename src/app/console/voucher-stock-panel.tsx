@@ -19,6 +19,7 @@ export default function VoucherStockPanel({organizationId,draftId,canManage}:{or
  const [data,setData]=useState<Snapshot|null>(null);
  const [loading,setLoading]=useState(false);
  const [busy,setBusy]=useState(false);
+ const [hasPending,setHasPending]=useState(false);
  const [error,setError]=useState('');
  const [notice,setNotice]=useState('');
  const [refresh,setRefresh]=useState(0);
@@ -41,32 +42,45 @@ export default function VoucherStockPanel({organizationId,draftId,canManage}:{or
   })();
   return()=>controller.abort();
  },[endpoint,open,refresh]);
+ async function sendPending(){
+  if(!canManage||!retry.current||locked.current)return;
+  const pending=retry.current;
+  locked.current=true;setBusy(true);setError('');setNotice('');
+  try{
+   const response=await fetch(endpoint,{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(pending.body)});
+   const body=await response.json() as Safety&{allocationId?:string;eventId?:string;version?:number;replayed?:boolean};
+   if(!response.ok||!safe(body)){
+    // Do not discard a possibly committed request after any HTTP failure:
+    // authorization may have changed since the original submission.
+    throw new Error(body.error||'Stock request could not be verified.');
+   }
+   if(body.allocationId!==pending.body.allocationId||typeof body.eventId!=='string'||!body.eventId||
+      body.version!==pending.body.expectedVersion+1||typeof body.replayed!=='boolean')
+    throw new Error('Stock response does not match the pending request.');
+   retry.current=null;setHasPending(false);setNotice('Stock rehearsal recorded.');setRefresh(n=>n+1);
+  }catch(e){setError(e instanceof Error?e.message:'Stock request could not be verified.');}
+  finally{locked.current=false;setBusy(false);}
+ }
  async function record(payload:Payload){
   if(!canManage||!data||loading||locked.current||payload.expectedVersion!==data.version)return;
   const fingerprint=JSON.stringify(payload);
-  if(!retry.current||retry.current.fingerprint!==fingerprint){
-   if(retry.current){setError('Resolve the previous uncertain request using refresh before choosing a different action.');return;}
+  if(retry.current){
+   if(retry.current.fingerprint!==fingerprint){setError('Retry or reconcile the pending request before choosing a different action.');return;}
+  }else{
    if(!window.confirm(actionLabels[payload.action]+' in development inventory? No real voucher or delivery will be created.'))return;
    retry.current={fingerprint,body:{...payload,allocationId:payload.allocationId??crypto.randomUUID(),requestId:crypto.randomUUID()}};
+   setHasPending(true);
   }
-  locked.current=true;setBusy(true);setError('');setNotice('');
-  try{
-   const response=await fetch(endpoint,{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(retry.current.body)});
-   const body=await response.json() as Safety;
-   if(!response.ok||!safe(body)){
-    if(response.status===400||response.status===401||response.status===403||response.status===409)retry.current=null;
-    throw new Error(body.error||'Stock request could not be verified.');
-   }
-   retry.current=null;setNotice('Stock rehearsal recorded.');setRefresh(n=>n+1);
-  }catch(e){setError(e instanceof Error?e.message:'Stock request could not be verified.');}
-  finally{locked.current=false;setBusy(false);}
+  await sendPending();
  }
  const n=Number(quantity);
  const canReserve=Boolean(data&&data.eligibleAgents.some(a=>a.id===agent)&&Number.isSafeInteger(n)&&n>=1&&n<=data.available);
  function reserve(event:FormEvent){event.preventDefault();if(data&&canReserve)void record({action:'reserve',agentId:agent,quantity:n,expectedVersion:data.version});}
- function refreshStock(){
-  if(retry.current&&!window.confirm('Refresh stock and reconcile the previous request from the latest recorded inventory before making a new request?'))return;
-  retry.current=null;setNotice('');setRefresh(n=>n+1);
+ function refreshStock(){setNotice('');setRefresh(n=>n+1);}
+ function reconcilePending(){
+  if(!retry.current||busy||loading||!data)return;
+  if(!window.confirm('I have independently reconciled the pending request and understand that clearing it permits a new request. Clear the local retry record?'))return;
+  retry.current=null;setHasPending(false);setError('');setNotice('Local pending request cleared by operator after reconciliation.');
  }
  return <section className="voucher-stock-panel" aria-label="Voucher stock rehearsal">
   <button type="button" className="console-small-button voucher-stock-toggle" aria-expanded={open} disabled={busy} onClick={()=>setOpen(v=>!v)}><Package size={16} aria-hidden="true"/>{open?'Hide stock inventory':'View stock inventory'}</button>
@@ -75,6 +89,7 @@ export default function VoucherStockPanel({organizationId,draftId,canManage}:{or
    {loading&&<p role="status">Loading inventory…</p>}
    {error&&<p className="voucher-stock-error" role="alert">{error}</p>}
    {notice&&<p role="status">{notice}</p>}
+   {hasPending&&<div className="voucher-stock-warning" role="status"><div><p>A stock request has an unconfirmed result. Refreshing does not clear it. Retry the exact request, or independently reconcile it before clearing.</p><button type="button" className="console-small-button" disabled={busy||!canManage} onClick={()=>void sendPending()}>Retry pending stock request</button>{' '}<button type="button" className="console-small-button" disabled={busy||loading||!data||!canManage} onClick={reconcilePending}>Clear after reconciliation</button></div></div>}
    {data&&!loading&&<>
     <div className="voucher-stock-metrics">
      {([['Approved',data.approvedQuantity],['Available',data.available],['Reserved',data.reserved],['Uncertain',data.uncertain],['Delivered (test)',data.delivered],['Retired',data.retired]] as const).map(([label,value])=><div key={label} className={label==='Uncertain'&&value>0?'attention':''}><small>{label}</small><strong>{value.toLocaleString('en-GH')}</strong></div>)}
@@ -84,7 +99,7 @@ export default function VoucherStockPanel({organizationId,draftId,canManage}:{or
      <h5>Reserve for an agent</h5>
      <div className="console-pilot-grid"><label>Registered agent<select required value={agent} onChange={e=>setAgent(e.target.value)} disabled={busy}><option value="">Select agent</option>{data.eligibleAgents.map(a=><option key={a.id} value={a.id}>{a.code} — {a.label}</option>)}</select></label><label>Units<input type="number" min={1} max={data.available} step={1} required value={quantity} onChange={e=>setQuantity(e.target.value)} disabled={busy}/></label></div>
      <small>Up to 50 registered agents shown. Remaining capacity: {data.available}.</small>
-     <button type="submit" className="console-small-button" disabled={busy||!canReserve}>Reserve stock</button>
+     <button type="submit" className="console-small-button" disabled={busy||hasPending||!canReserve}>Reserve stock</button>
     </form>}
     <div className="voucher-stock-heading"><h5>Recent allocations</h5><small>{data.allocations.length} of {data.allocationCount}</small></div>
     {data.allocationCount>50&&<p className="voucher-stock-warning">Only the latest 50 allocations are displayed; totals include all allocations. Older records require a future history view.</p>}
@@ -92,7 +107,7 @@ export default function VoucherStockPanel({organizationId,draftId,canManage}:{or
     {data.allocations.map(a=><article className="voucher-stock-allocation" key={a.id}>
      <div><strong>{a.agentCode} · {a.agentLabel}</strong><small>{a.quantity} units · Event {a.latestVersion}</small></div>
      <span className={'voucher-stock-state '+a.state}>{labels[a.state]}</span>
-     {canManage&&actions[a.state]?.length>0&&<div className="voucher-stock-actions">{actions[a.state].map(action=><button className="console-small-button" type="button" key={action} disabled={busy} onClick={()=>void record({action,allocationId:a.id,expectedVersion:data.version})}>{actionLabels[action]}</button>)}</div>}
+     {canManage&&actions[a.state]?.length>0&&<div className="voucher-stock-actions">{actions[a.state].map(action=><button className="console-small-button" type="button" key={action} disabled={busy||hasPending} onClick={()=>void record({action,allocationId:a.id,expectedVersion:data.version})}>{actionLabels[action]}</button>)}</div>}
     </article>)}
     {!canManage&&<small>Read-only inventory access.</small>}
    </>}
