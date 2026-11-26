@@ -203,6 +203,26 @@ test('console roles prevent self-escalation, cross-partner access and live activ
       assert.equal((await submit(manager.cookie,{...data,activationCode:'fixture'})).status,400);
       const draftAudit=await pool.query("SELECT count(*)::int AS n FROM audit_events WHERE entity_id=$1 AND action='console.voucher.draft.create'",[responses[0].body.id]);
       assert.equal(draftAudit.rows[0].n,1);
+      assert.equal((await request(path)).status,401);
+      assert.equal((await request(path,{cookie:outsider.cookie})).status,403);
+      assert.equal((await request('/api/console/organizations/'+orgTwo+'/voucher-drafts',{cookie:manager.cookie})).status,403);
+      for(const account of [manager,viewer,admin]){
+        const history=await request(path,{cookie:account.cookie});
+        assert.equal(history.status,200,JSON.stringify(history.body));
+        assert.equal(history.body.limit,50);
+        assert.equal(history.body.developmentOnly,true);
+        assert.equal(history.body.voucherIssued,false);
+        assert.equal(history.body.paymentVerified,false);
+        assert.equal(history.body.networkActivated,false);
+        assert.equal(history.body.drafts.length,1);
+        assert.equal(history.body.drafts[0].id,responses[0].body.id);
+        assert.equal(history.body.drafts[0].grossPesewas,'303');
+        assert.doesNotMatch(JSON.stringify(history.body),/requestId|actorId|sessionHash|tokenHash|activationCode/);
+      }
+      const empty=await request('/api/console/organizations/'+orgTwo+'/voucher-drafts',{cookie:admin.cookie});
+      assert.equal(empty.status,200);
+      assert.deepEqual(empty.body.drafts,[]);
+
     }
 
     // Administrator-only, non-mutating observation of the disposable
