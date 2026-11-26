@@ -6,12 +6,21 @@ async function setup(page,role){
  const organization={id:org,name:'Fixture partner',kind:'partner',status:'pending',contactEmail:null,websiteUrl:null,supportPhone:null,addressText:null,role,createdAt:'2026-01-01T00:00:00Z'};
  const requests=[];
  let drafts=[];
+ let agents=[];
+ const agentFlags={developmentOnly:true,commercialSalesEnabled:false,payoutEnabled:false,networkActivated:false};
  await page.route('**/api/console/**',async route=>{
   const path=new URL(route.request().url()).pathname;
   if(path==='/api/console/self')return route.fulfill({json:{principal:{customerId:customer,email:'fixture@example.invalid',displayName:'Fixture user',platformAdmin:false,recentlyAuthenticated:true,memberships:[{organizationId:org,organizationName:organization.name,role}]}}});
   if(path==='/api/console/organizations')return route.fulfill({json:{organizations:[organization]}});
   if(path.endsWith('/sites'))return route.fulfill({json:{sites:[]}});
   if(path.endsWith('/members'))return route.fulfill({json:{members:[]}});
+  if(path.endsWith('/voucher-agents')){
+   if(route.request().method()==='GET')return route.fulfill({json:{...agentFlags,agents,limit:50}});
+   const payload=route.request().postDataJSON();
+   const agent={id:'fixture-agent',code:payload.code,label:payload.label||agents[0].label,status:payload.action==='suspend'?'suspended':'registered',version:payload.expectedVersion+1};
+   agents=[agent];
+   return route.fulfill({status:201,json:{...agentFlags,agent,replayed:false}});
+  }
   if(path.endsWith('/voucher-drafts')){
    if(route.request().method()==='GET')return route.fulfill({json:{...flags,limit:50,drafts}});
    const payload=route.request().postDataJSON();
@@ -45,4 +54,35 @@ test('fixture viewer sees history but cannot create a draft',async({page})=>{
  await expect(panel.getByText('Read-only access.',{exact:false})).toBeVisible();
  await expect(panel.getByRole('button',{name:'Save development estimate'})).toHaveCount(0);
  expect(requests).toHaveLength(0);
+});
+
+test('fixture manager registers and suspends agent records without commercial access',async({page})=>{
+ await setup(page,'partner_admin');
+ const panel=page.getByRole('region',{name:'Voucher agent registry'});
+ await expect(panel.getByText('No agents registered.')).toBeVisible();
+ const agentCode=panel.getByLabel('Agent code');
+ await agentCode.fill('ACCRA_001');
+ expect(await agentCode.evaluate(el=>el.validity.patternMismatch)).toBe(true);
+ await agentCode.fill('AB');
+ expect(await agentCode.evaluate(el=>el.validity.valid)).toBe(false);
+ await agentCode.fill('ACCRA-001');
+ expect(await agentCode.evaluate(el=>el.validity.valid)).toBe(true);
+ await panel.getByLabel('Public business label').fill('Market kiosk');
+ await panel.getByRole('button',{name:'Register agent'}).click();
+ await expect(panel.getByText('Market kiosk')).toBeVisible();
+ await expect(panel.getByText('ACCRA-001 · Version 1')).toBeVisible();
+ page.once('dialog',d=>d.accept());
+ await panel.getByRole('button',{name:'Suspend agent'}).click();
+ await expect(panel.getByText('suspended',{exact:true})).toBeVisible();
+ await expect(panel.getByText('ACCRA-001 · Version 2')).toBeVisible();
+ page.once('dialog',d=>d.accept());
+ await panel.getByRole('button',{name:'Reinstate agent'}).click();
+ await expect(panel.getByText('ACCRA-001 · Version 3')).toBeVisible();
+ await expect(panel.getByText('registered',{exact:true})).toBeVisible();
+});
+test('fixture viewer has no agent mutation controls',async({page})=>{
+ await setup(page,'partner_viewer');
+ const panel=page.getByRole('region',{name:'Voucher agent registry'});
+ await expect(panel.getByText('Read-only agent registry access.')).toBeVisible();
+ await expect(panel.getByRole('button',{name:'Register agent'})).toHaveCount(0);
 });

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import VoucherDraftsPanel from './voucher-drafts-panel';
+import VoucherAgentsPanel from './voucher-agents-panel';
 import { summarizeSiteSurvey, surveyKeys } from '../../lib/site-survey-summary';
 import {
   ArrowLeft, ArrowRight, Building2, CheckCircle2, CircleAlert, ClipboardList,
@@ -835,6 +836,7 @@ export default function OperationsConsole() {
                       </dl>
                       <div className="console-section-divider"/>
                       {selected.status!=='suspended' && <VoucherDraftsPanel key={selected.id} organizationId={selected.id} canCreate={Boolean(canManagePilotSites&&principal?.recentlyAuthenticated)}/>}
+                      {selected.status!=='suspended' && <VoucherAgentsPanel key={selected.id+'-agents'} organizationId={selected.id} canManage={Boolean(canManagePilotSites&&principal?.recentlyAuthenticated)}/>}
                       <h3 className="console-section-heading"><RadioTower size={17}/> Pilot sites and gateways</h3>
                       <p className="console-pilot-note">
                         Prepare proposed Wi-Fi locations and MikroTik devices for review.

@@ -1,0 +1,72 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import pg from 'pg';
+import {randomUUID,randomBytes} from 'node:crypto';
+
+test('agent registry execute-only procedures enforce session, role, tenant and event constraints', {skip:!process.env.TEST_DATABASE_URL,timeout:30000},async()=>{
+ const url=new URL(process.env.TEST_DATABASE_URL);
+ if(!['localhost','127.0.0.1'].includes(url.hostname)||url.pathname!=='/lightworld_connect_ci')throw new Error('Disposable CI database required');
+ const pool=new pg.Pool({connectionString:process.env.TEST_DATABASE_URL,max:1});
+ const db=await pool.connect();
+ const slug=randomUUID().replaceAll('-','').slice(0,16);
+ const role='lwc_agent_ci_'+slug;
+ const a=randomUUID(),b=randomUUID(),orgA=randomUUID(),orgB=randomUUID();
+ const tokenA=randomBytes(32).toString('hex'),tokenB=randomBytes(32).toString('hex');
+ const record='SELECT * FROM public.lwc_record_voucher_agent($1,$2,$3,$4,$5,$6,$7)';
+ const list='SELECT * FROM public.lwc_list_voucher_agents($1,$2)';
+ const args=[tokenA,orgA,randomUUID(),'GH-KIOSK-01','Market kiosk','register',0];
+ async function reject(sql,params,code){
+  await db.query('SAVEPOINT expected_agent_failure');
+  await assert.rejects(db.query(sql,params),err=>err.code===code);
+  await db.query('ROLLBACK TO SAVEPOINT expected_agent_failure');
+  await db.query('RELEASE SAVEPOINT expected_agent_failure');
+ }
+ try{
+  await db.query('BEGIN');
+  await db.query('INSERT INTO customers(id,email,display_name,email_verified_at) VALUES($1,$2,$3,now()),($4,$5,$6,now())',[a,'agent-a-'+slug+'@example.invalid','Agent A',b,'agent-b-'+slug+'@example.invalid','Agent B']);
+  await db.query("INSERT INTO customer_mfa(customer_id,secret_encrypted,enabled_at) VALUES($1,'fixture-only',now()),($2,'fixture-only',now())",[a,b]);
+  await db.query("INSERT INTO customer_sessions(token_hash,customer_id,expires_at,mfa_verified_at) VALUES($1,$2,now()+interval '1 day',now()),($3,$4,now()+interval '1 day',now())",[tokenA,a,tokenB,b]);
+  await db.query("INSERT INTO organizations(id,name,kind,status) VALUES($1,$2,'partner','pending'),($3,$4,'partner','pending')",[orgA,'Agent A '+slug,orgB,'Agent B '+slug]);
+  await db.query("INSERT INTO organization_memberships(organization_id,customer_id,role) VALUES($1,$2,'partner_admin'),($1,$3,'partner_viewer'),($4,$3,'partner_admin')",[orgA,a,b,orgB]);
+  await db.query('CREATE ROLE '+role+' NOLOGIN NOBYPASSRLS');
+  await db.query('SET LOCAL ROLE '+role);
+  await reject(record,args,'42501');
+  await reject(list,[tokenA,orgA],'42501');
+  await db.query('RESET ROLE');
+  await db.query('GRANT EXECUTE ON FUNCTION public.lwc_record_voucher_agent(text,uuid,uuid,text,text,text,integer),public.lwc_list_voucher_agents(text,uuid) TO '+role);
+  await db.query('SET LOCAL ROLE '+role);
+  await reject('SELECT * FROM wifi_voucher_agents',[],'42501');
+  await reject('SELECT * FROM wifi_voucher_agent_events',[],'42501');
+  await reject('SELECT public.lwc_authorize_agent_registry($1,$2,false)',[tokenA,orgA],'42501');
+  await reject(record,['a'.repeat(64),...args.slice(1)],'28000');
+  await reject(record,[tokenB,...args.slice(1)],'42501');
+  await reject(record,[tokenA,orgB,...args.slice(2)],'42501');
+  await reject(record,[...args.slice(0,4),'token: fixture',...args.slice(5)],'22023');
+  const first=(await db.query(record,args)).rows[0];
+  assert.equal(first.status,'registered');
+  assert.equal(first.version,1);
+  assert.equal(first.replayed,false);
+  assert.deepEqual((await db.query(record,args)).rows[0],{...first,replayed:true});
+  assert.equal((await db.query(list,[tokenB,orgA])).rows[0].agent_id,first.agent_id);
+  assert.equal((await db.query(list,[tokenB,orgB])).rowCount,0);
+  await reject(list,[tokenA,orgB],'42501');
+  const suspension=[tokenA,orgA,randomUUID(),args[3],null,'suspend',1];
+  const second=(await db.query(record,suspension)).rows[0];
+  assert.equal(second.status,'suspended');assert.equal(second.version,2);
+  await reject(record,[tokenA,orgA,randomUUID(),args[3],null,'reinstate',1],'23505');
+  await reject(record,[tokenA,orgA,randomUUID(),args[3],null,'reinstate',2147483647],'22023');
+  await db.query('RESET ROLE');
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM wifi_voucher_agent_events WHERE agent_id=$1',[first.agent_id])).rows[0].n,2);
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM audit_events WHERE entity_id=$1 AND action LIKE 'console.voucher.agent.%'",[first.agent_id])).rows[0].n,2);
+  await reject('DELETE FROM wifi_voucher_agent_events WHERE agent_id=$1',[first.agent_id],'23514');
+  await reject('UPDATE wifi_voucher_agents SET display_label=$2 WHERE id=$1',[first.agent_id,'Changed'],'23514');
+  await db.query("UPDATE organization_memberships SET status='suspended' WHERE organization_id=$1 AND customer_id=$2",[orgA,b]);
+  await db.query('SET LOCAL ROLE '+role);
+  await reject(list,[tokenB,orgA],'42501');
+  await db.query('RESET ROLE');
+  await db.query("UPDATE customer_sessions SET revoked_at=now() WHERE token_hash=$1",[tokenA]);
+  await db.query('SET LOCAL ROLE '+role);
+  await reject(list,[tokenA,orgA],'28000');
+  await reject(record,suspension,'28000');
+ }finally{await db.query('ROLLBACK');db.release();await pool.end();}
+});
