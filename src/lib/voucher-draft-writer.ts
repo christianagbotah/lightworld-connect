@@ -157,3 +157,39 @@ async function reviewOperation(sessionHash:string,org:string,draft:string,raw?:R
 }
 export const getVoucherReview=(sessionHash:string,org:string,draft:string)=>reviewOperation(sessionHash,org,draft);
 export const recordVoucherReview=(sessionHash:string,org:string,draft:string,raw:Record<string,unknown>)=>reviewOperation(sessionHash,org,draft,raw);
+
+const stockFlags={developmentOnly:true,stockIsRehearsal:true,voucherIssued:false,deliveryPerformed:false,paymentVerified:false,networkActivated:false} as const;
+type StockRow={event_id?:string;allocation_id?:string;state?:string;version:number;replayed?:boolean;approved_quantity?:number;available?:string;reserved?:string;uncertain?:string;delivered?:string;released?:string;retired?:string};
+async function stockOperation(sessionHash:string,org:string,draft:string,raw?:Record<string,unknown>){
+ if(!/^[a-f0-9]{64}$/.test(sessionHash))throw new InputError('Sign in again.',401);
+ if(!isUuid(org)||!isUuid(draft))throw new InputError('Invalid organization or draft identifier.');
+ if(raw){
+  const fields=new Set(['requestId','allocationId','action','expectedVersion','agentId','quantity']);
+  if(Object.keys(raw).some(k=>!fields.has(k))||typeof raw.requestId!=='string'||!isUuid(raw.requestId)||
+   typeof raw.allocationId!=='string'||!isUuid(raw.allocationId)||typeof raw.action!=='string'||
+   !['reserve','release','mark_uncertain','confirm_delivery','retire'].includes(raw.action)||
+   typeof raw.expectedVersion!=='number'||!Number.isInteger(raw.expectedVersion)||raw.expectedVersion<0||raw.expectedVersion>3999||
+   (raw.action==='reserve'?(typeof raw.agentId!=='string'||!isUuid(raw.agentId)||typeof raw.quantity!=='number'||!Number.isInteger(raw.quantity)||raw.quantity<1||raw.quantity>1000):
+    (raw.agentId!==undefined||raw.quantity!==undefined)))throw new InputError('Invalid stock event.');
+ }
+ const {pool,role}=writer();
+ const db=await pool.connect();
+ try{
+  await assertRestrictedVoucherConnection(db,role);
+  const r=(raw?await db.query<StockRow>('SELECT * FROM public.lwc_record_voucher_stock($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+   [sessionHash,org,draft,raw.allocationId,raw.requestId,raw.action,raw.expectedVersion,raw.agentId??null,raw.quantity??null]):
+   await db.query<StockRow>('SELECT * FROM public.lwc_get_voucher_stock($1,$2,$3)',[sessionHash,org,draft])).rows[0];
+  if(!r)throw new Error('Missing stock response.');
+  return {...stockFlags,version:r.version,...(raw?{eventId:r.event_id,allocationId:r.allocation_id,state:r.state,replayed:r.replayed===true}:
+   {approvedQuantity:r.approved_quantity,available:Number(r.available),reserved:Number(r.reserved),uncertain:Number(r.uncertain),delivered:Number(r.delivered),released:Number(r.released),retired:Number(r.retired)})};
+ }catch(e){
+  const code=(e as {code?:string})?.code;
+  if(code==='28000')throw new InputError('Sign in again with verified MFA.',401);
+  if(code==='42501')throw new InputError('Organization or allocation access required.',403);
+  if(code==='23505')throw new InputError('Stock state, capacity or request conflicts. Refresh before retrying.',409);
+  if(code==='22023')throw new InputError('Invalid stock event.');
+  throw e;
+ }finally{db.release();}
+}
+export const getVoucherStock=(sessionHash:string,org:string,draft:string)=>stockOperation(sessionHash,org,draft);
+export const recordVoucherStock=(sessionHash:string,org:string,draft:string,raw:Record<string,unknown>)=>stockOperation(sessionHash,org,draft,raw);
