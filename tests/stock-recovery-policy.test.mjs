@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {stockRecoveryKey,encodeStockRecovery,decodeStockRecovery} from '../src/lib/stock-recovery-policy.ts';
+const id=n=>'10000000-0000-4000-8000-'+String(n).padStart(12,'0');
+const scope={actorId:id(1),organizationId:id(2),draftId:id(3)};
+const reserve={requestId:id(4),allocationId:id(5),action:'reserve',expectedVersion:0,agentId:id(6),quantity:12};
+test('exact request survives serialization and reload',()=>assert.deepEqual(decodeStockRecovery(scope,encodeStockRecovery(scope,reserve)),reserve));
+test('records are scoped to actor, organization and batch',()=>{const raw=encodeStockRecovery(scope,reserve);for(const field of Object.keys(scope)){const other={...scope,[field]:id(99)};assert.notEqual(stockRecoveryKey(other),stockRecoveryKey(scope));assert.throws(()=>decodeStockRecovery(other,raw),/scope mismatch/);}});
+test('invalid scope, extra fields and credentials are rejected',()=>{assert.throws(()=>stockRecoveryKey({...scope,actorId:'bad'}));for(const patch of [{token:'secret'},{requestId:'bad'},{allocationId:'bad'},{expectedVersion:4000},{expectedVersion:-1},{expectedVersion:0.5},{action:'unknown'},{agentId:'bad'},{quantity:0},{quantity:1001}])assert.throws(()=>encodeStockRecovery(scope,{...reserve,...patch}));});
+test('non-reserve transitions must not carry reservation fields',()=>{const body={requestId:id(4),allocationId:id(5),action:'retire',expectedVersion:3};assert.deepEqual(decodeStockRecovery(scope,encodeStockRecovery(scope,body)),body);assert.throws(()=>encodeStockRecovery(scope,{...body,quantity:1}));assert.throws(()=>encodeStockRecovery(scope,{...body,agentId:id(6)}));});
+test('malformed, oversized and tampered saved records fail closed',()=>{for(const raw of ['null','[]','{}','bad','x'.repeat(2049),JSON.stringify({scope:stockRecoveryKey(scope),body:null}),JSON.stringify({scope:stockRecoveryKey(scope),body:{...reserve,quantity:0}})])assert.throws(()=>decodeStockRecovery(scope,raw));});
