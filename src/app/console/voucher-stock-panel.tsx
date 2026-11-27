@@ -97,7 +97,7 @@ export default function VoucherStockPanel({organizationId,draftId,actorId,canMan
    const saved=encodeStockRecovery(recoveryScope,body);
    sessionStorage.setItem(key,saved);
    if(sessionStorage.getItem(key)!==saved)throw new Error('Saved request could not be verified.');
-   retry.current={body};setHasPending(true);
+   retry.current={body:decodeStockRecovery(recoveryScope,saved)};setHasPending(true);
   }catch{
    setStorageReady(false);setStorageError('Could not safely save the stock request. No new request was sent. Reload to recover or contact support.');return;
   }
