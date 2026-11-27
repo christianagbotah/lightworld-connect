@@ -5,7 +5,7 @@ const flags={developmentOnly:true,paymentVerified:false,voucherIssued:false,netw
 async function setup(page,role,{initialReview}={}){
  const organization={id:org,name:'Fixture partner',kind:'partner',status:'pending',contactEmail:null,websiteUrl:null,supportPhone:null,addressText:null,role,createdAt:'2026-01-01T00:00:00Z'};
  const requests=[];
- const fixtureDraft={id:'fixture-draft',quantity:50,unitPricePesewas:500,allowanceMiB:1024,validityMinutes:1440,commissionBps:1250,grossPesewas:'25000',commissionPesewas:'3125',netPesewas:'21875',createdAt:'2026-01-01T00:00:00Z'};
+ const fixtureDraft={id:'10000000-0000-4000-8000-000000000003',quantity:50,unitPricePesewas:500,allowanceMiB:1024,validityMinutes:1440,commissionBps:1250,grossPesewas:'25000',commissionPesewas:'3125',netPesewas:'21875',createdAt:'2026-01-01T00:00:00Z'};
  let drafts=initialReview?[fixtureDraft]:[];
  let reviewState=initialReview||'draft';
  const reviewRequests=[];
@@ -69,7 +69,7 @@ async function setup(page,role,{initialReview}={}){
    const payload=route.request().postDataJSON();
    requests.push(payload);
    if(requests.length===1)return route.fulfill({status:503,json:{error:'Fixture temporary failure'}});
-   const draft={id:'fixture-draft',quantity:50,unitPricePesewas:500,allowanceMiB:1024,validityMinutes:1440,commissionBps:1250,grossPesewas:'25000',commissionPesewas:'3125',netPesewas:'21875',createdAt:'2026-01-01T00:00:00Z'};
+   const draft={id:'10000000-0000-4000-8000-000000000003',quantity:50,unitPricePesewas:500,allowanceMiB:1024,validityMinutes:1440,commissionBps:1250,grossPesewas:'25000',commissionPesewas:'3125',netPesewas:'21875',createdAt:'2026-01-01T00:00:00Z'};
    drafts=[draft];
    return route.fulfill({status:201,json:{...flags,id:draft.id,created:true}});
   }
@@ -171,6 +171,11 @@ test('fixture stock manager retries identical request and quarantines allocation
  await expect(stock.getByRole('alert')).toHaveText('Temporary stock failure');
  await expect(stock.getByRole('button',{name:'Reserve stock',exact:true})).toBeDisabled();
  await stock.getByRole('button',{name:'Refresh stock'}).click();
+ await expect(stock.getByText('ACCRA-099 · Market kiosk')).toBeVisible();
+ await page.reload();
+ await panel.getByRole('button',{name:'View stock inventory'}).click();
+ await expect(stock.getByRole('button',{name:'Retry pending stock request'})).toBeVisible();
+ expect(stockRequests).toHaveLength(1);
  await expect(stock.getByText('ACCRA-099 · Market kiosk')).toBeVisible();
  await expect(stock.getByRole('button',{name:'Reserve stock',exact:true})).toBeDisabled();
  await expect(stock.getByRole('button',{name:'Mark uncertain'})).toBeDisabled();
