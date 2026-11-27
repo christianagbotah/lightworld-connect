@@ -300,6 +300,47 @@ test('console roles prevent self-escalation, cross-partner access and live activ
       const audited=await pool.query("SELECT count(*)::int AS n FROM audit_events WHERE entity_id=$1 AND action LIKE 'console.voucher.agent.%'",[restored.body.agent.id]);
       assert.equal(audited.rows[0].n,3);
       await assert.rejects(pool.query("UPDATE wifi_voucher_agents SET display_label='Altered' WHERE id=$1",[restored.body.agent.id]),e=>e.code==='23514');
+      const stock=path+'/'+responses[0].body.id+'/stock';
+      const reserve={requestId:randomUUID(),allocationId:randomUUID(),action:'reserve',expectedVersion:0,agentId:restored.body.agent.id,quantity:2};
+      const stockAct=(cookie,data,includeOrigin=true)=>request(stock,{method:'POST',cookie,data,includeOrigin});
+      assert.equal((await stockAct(viewer.cookie,reserve)).status,403);
+      assert.equal((await stockAct(manager.cookie,reserve,false)).status,403);
+      const competing={...reserve,requestId:randomUUID(),allocationId:randomUUID()};
+      const reservations=await Promise.all([stockAct(manager.cookie,reserve),stockAct(manager.cookie,competing)]);
+      assert.deepEqual(reservations.map(r=>r.status).sort(),[201,409],JSON.stringify(reservations));
+      const winner=reservations[0].status===201?reserve:competing;
+      const retryStock=await stockAct(manager.cookie,winner);
+      assert.equal(retryStock.status,200);
+      assert.equal(retryStock.body.replayed,true);
+      const over={...reserve,requestId:randomUUID(),allocationId:randomUUID(),expectedVersion:1};
+      assert.equal((await stockAct(manager.cookie,over)).status,409);
+      const mark={requestId:randomUUID(),allocationId:winner.allocationId,action:'mark_uncertain',expectedVersion:1};
+      const uncertainStock=await stockAct(manager.cookie,mark);
+      assert.equal(uncertainStock.status,201,JSON.stringify(uncertainStock.body));
+      assert.equal(uncertainStock.body.state,'uncertain');
+      assert.equal((await stockAct(manager.cookie,{...mark,requestId:randomUUID(),action:'release',expectedVersion:2})).status,409);
+      const retirement=await stockAct(manager.cookie,{...mark,requestId:randomUUID(),action:'retire',expectedVersion:2});
+      assert.equal(retirement.status,201,JSON.stringify(retirement.body));
+      const summary=await request(stock,{cookie:viewer.cookie});
+      assert.equal(summary.status,200,JSON.stringify(summary.body));
+      assert.equal(summary.body.approvedQuantity,3);
+      assert.equal(summary.body.available,1);
+      assert.equal(summary.body.retired,2);
+      assert.equal(summary.body.version,3);
+      assert.equal(summary.body.allocationCount,1);
+      assert.equal(summary.body.historyLimit,50);
+      assert.equal(summary.body.agentLimit,50);
+      assert.deepEqual(summary.body.allocations,[{id:winner.allocationId,quantity:2,agentCode:'ACCRA-001',agentLabel:'Accra market kiosk',state:'retired',latestVersion:3}]);
+      assert.ok(summary.body.eligibleAgents.some(agent=>agent.id===restored.body.agent.id));
+      assert.deepEqual(Object.keys(summary.body.allocations[0]).sort(),['agentCode','agentLabel','id','latestVersion','quantity','state'].sort());
+      assert.ok(summary.body.eligibleAgents.every(agent=>Object.keys(agent).sort().join(',')==='code,id,label'));
+
+      for(const flag of ['voucherIssued','deliveryPerformed','paymentVerified','networkActivated'])assert.equal(summary.body[flag],false);
+      assert.equal((await request(stock,{cookie:outsider.cookie})).status,403);
+      const stockAudit=await pool.query("SELECT count(*)::int AS n FROM audit_events WHERE entity_id=$1 AND action LIKE 'console.voucher.stock.%'",[winner.allocationId]);
+      assert.equal(stockAudit.rows[0].n,3);
+      await assert.rejects(pool.query('DELETE FROM wifi_voucher_stock_events WHERE allocation_id=$1',[winner.allocationId]),e=>e.code==='23514');
+
 
 
     }

@@ -182,3 +182,30 @@
   .console-provisioning-review-form { grid-template-columns:1fr; }
   .console-provisioning-review-form button { width:100%; justify-content:center; }
 }
+
+/* Responsive voucher inventory; bounded cards, readable labels and touch targets. */
+.voucher-stock-panel {margin:10px 0;min-width:0;color:#e9fff9;font-size:14px;line-height:1.5;}
+.voucher-stock-toggle,.voucher-stock-panel .console-small-button {min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:7px;font-size:13px;white-space:normal;cursor:pointer;}
+.voucher-stock-panel .console-small-button:disabled {cursor:not-allowed;opacity:.6;}
+.voucher-stock-panel button:focus-visible {outline:2px solid #70e8d4;outline-offset:3px;}
+.voucher-stock-content {margin-top:12px;border:1px solid #385b6b;border-radius:14px;padding:16px;background:#0b2431;display:grid;gap:14px;min-width:0;}
+.voucher-stock-heading {display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;}
+.voucher-stock-heading h4,.voucher-stock-heading h5,.voucher-stock-form h5 {margin:0;font-size:15px;font-weight:700;color:#f0fffa;}
+.voucher-stock-heading p,.voucher-stock-heading small,.voucher-stock-panel small {margin:0;color:#b3cbd5;font-size:12px;}
+.voucher-stock-metrics {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;}
+.voucher-stock-metrics>div {display:grid;min-width:0;gap:4px;padding:12px;border:1px solid #3c5e6c;border-radius:10px;background:#112f3e;}
+.voucher-stock-metrics strong {font-size:24px;font-variant-numeric:tabular-nums;line-height:1.2;color:#eefefb;}
+.voucher-stock-metrics .attention {border-color:#a17a45;}
+.voucher-stock-metrics .attention strong {color:#ffdda3;}
+.voucher-stock-warning,.voucher-stock-error {margin:0;display:flex;align-items:center;gap:8px;color:#ffdda3;overflow-wrap:anywhere;}
+.voucher-stock-warning svg {flex-shrink:0;}
+.voucher-stock-form {display:grid;gap:12px;border:1px solid #3c5e6c;border-radius:10px;padding:14px;}
+.voucher-stock-form .console-pilot-grid label {font-size:13px;}
+.voucher-stock-form .console-pilot-grid input,.voucher-stock-form .console-pilot-grid select {min-height:44px;font-size:14px;}
+.voucher-stock-allocation {display:flex;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid #3c5e6c;border-radius:10px;padding:13px;min-width:0;}
+.voucher-stock-allocation>div:first-child {flex:1;min-width:0;display:grid;gap:3px;overflow-wrap:anywhere;}
+.voucher-stock-allocation strong {font-size:14px;}
+.voucher-stock-state {font-size:12px;padding:5px 9px;border:1px solid #547d87;border-radius:99px;color:#d5f1eb;}
+.voucher-stock-state.uncertain {border-color:#a17a45;color:#ffdda3;}
+.voucher-stock-actions {display:flex;flex-basis:100%;flex-wrap:wrap;gap:8px;}
+@media(max-width:580px){.voucher-stock-content{padding:12px;gap:12px}.voucher-stock-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.voucher-stock-metrics strong{font-size:22px}.voucher-stock-form{padding:10px}.voucher-stock-form>button,.voucher-stock-actions>button{flex:1;min-width:0}.voucher-stock-heading>button{width:100%}}
