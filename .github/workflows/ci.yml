@@ -2,8 +2,10 @@ name: Foundation checks
 on:
   push:
     branches: [main]
+    # GitHub retains versioned development-only artifacts; no VPS deployment.
+    tags: ['v*.*.*-rc.*']
   pull_request:
-    branches: [main]
+    branches: [main, feat/identity-postgres-foundation]
 
 jobs:
   quality:
@@ -21,3 +23,201 @@ jobs:
       - run: npm run build
         env:
           NEXT_PUBLIC_DEMO_MODE: 'true'
+      # Explicitly a QA pilot. No publish, download-to-VPS or service cutover.
+      - name: Package restricted standalone development artifact
+        run: node ops/ci-artifact.mjs package
+        env:
+          NEXT_PUBLIC_DEMO_MODE: 'true'
+      - name: Verify archive, source commit and development-only manifest
+        run: node ops/ci-artifact.mjs verify
+      - name: Retain small pilot bundle briefly in GitHub Actions
+        uses: actions/upload-artifact@v4
+        with:
+          name: lightworld-connect-development-only-${{ github.sha }}
+          path: dist/ci-artifacts/*
+          if-no-files-found: error
+          retention-days: 3
+
+  auth-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: lwc_ci
+          POSTGRES_PASSWORD: ci_local_only_not_production
+          POSTGRES_DB: lightworld_connect_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U lwc_ci -d lightworld_connect_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      mailpit:
+        image: axllent/mailpit:latest
+        ports:
+          - 1025:1025
+          - 8025:8025
+    env:
+      DATABASE_URL: postgresql://lwc_ci:ci_local_only_not_production@127.0.0.1:5432/lightworld_connect_ci
+      TEST_DATABASE_URL: postgresql://lwc_ci:ci_local_only_not_production@127.0.0.1:5432/lightworld_connect_ci
+      NEXT_PUBLIC_DEMO_MODE: 'true'
+      LWC_TENANT_READER_ROLE: lwc_ci_partner_reader
+      LWC_TENANT_READER_DATABASE_URL: postgresql://lwc_ci_partner_reader:ci_reader_demo_test_password_2026_34928@127.0.0.1:5432/lightworld_connect_ci
+      LWC_CI_READER_PASSWORD: ci_reader_demo_test_password_2026_34928
+      LWC_PROFILE_WRITER_ROLE: lwc_ci_profile_writer
+      LWC_PROFILE_WRITER_DATABASE_URL: postgresql://lwc_ci_profile_writer:ci_profile_writer_test_password_2026_54829@127.0.0.1:5432/lightworld_connect_ci
+      LWC_CI_PROFILE_WRITER_PASSWORD: ci_profile_writer_test_password_2026_54829
+      LWC_VOUCHER_DRAFT_WRITER_ROLE: lwc_ci_voucher_writer
+      LWC_VOUCHER_DRAFT_WRITER_DATABASE_URL: postgresql://lwc_ci_voucher_writer:ci_voucher_fixture_only_password_2026@127.0.0.1:5432/lightworld_connect_ci
+      LWC_CI_VOUCHER_WRITER_PASSWORD: ci_voucher_fixture_only_password_2026
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Apply isolated CI database migrations
+        run: ALLOW_CONNECT_DB_MIGRATE=yes npm run db:migrate
+      - name: Provision disposable CI tenant read role
+        env:
+          CI: 'true'
+          LWC_ALLOW_CI_TENANT_ROLE: 'yes'
+        run: node scripts/provision-ci-tenant-reader.mjs
+      - name: Provision disposable CI profile writer
+        env:
+          CI: 'true'
+          LWC_ALLOW_CI_PROFILE_WRITER: 'yes'
+        run: node scripts/provision-ci-profile-writer.mjs
+      - name: Provision disposable voucher writer
+        run: node scripts/provision-ci-voucher-writer.mjs
+      - name: Verify unit and database transactions
+        env:
+          LWC_ALLOW_CI_ESIM_OUTBOX: 'yes'
+        run: npm test
+      - name: Build account routes in production mode
+        run: npm run build
+      - name: Exercise account, email, quotes and role permissions on loopback
+        env:
+          APP_ORIGIN: http://127.0.0.1:3100
+          LWC_VOUCHER_DRAFT_ENABLED: 'yes'
+          PAYMENT_SANDBOX_ENABLED: 'yes'
+          PAYMENT_SANDBOX_LOOPBACK_ONLY: 'yes'
+          PAYMENT_SANDBOX_SIGNING_KEY: 'ci_internal_sandbox_test_signing_key_not_for_prod_2026'
+          PAYMENT_SANDBOX_REVERSAL_SIGNING_KEY: 'ci_internal_reversal_test_signing_key_not_for_prod_2026'
+          WIFI_LAB_ACCOUNTING_ENABLED: 'yes'
+          WIFI_LAB_ACCOUNTING_SIGNING_KEY: 'ci_internal_wifi_accounting_lab_only_signing_key_2026'
+          MFA_ENCRYPTION_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' # CI-only test key, never use in production
+          SMTP_ENABLED: 'yes'
+          SMTP_HOST: 127.0.0.1
+          SMTP_PORT: '1025'
+          SMTP_FROM: 'Lightworld Connect <no-reply@lightworld-connect.example.invalid>'
+          SMTP_ALLOW_INSECURE_LOOPBACK: 'yes'
+          MAILPIT_BASE_URL: http://127.0.0.1:8025
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Standalone output needs its static assets copied for HTTP testing.
+          mkdir -p .next/standalone/.next
+          cp -a .next/static .next/standalone/.next/static
+          if [ -d public ]; then cp -a public .next/standalone/public; fi
+          PORT=3100 HOSTNAME=127.0.0.1 node .next/standalone/server.js > /tmp/lwc-next-smoke.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          ready=0
+          for attempt in $(seq 1 40); do
+            if curl --fail --silent http://127.0.0.1:3100/api/health > /dev/null; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" -ne 1 ]; then
+            cat /tmp/lwc-next-smoke.log
+            exit 1
+          fi
+          SMOKE_BASE_URL=http://127.0.0.1:3100 node --test tests/http.smoke.test.mjs tests/email-security.smoke.test.mjs tests/demo-quotes.smoke.test.mjs tests/console.smoke.test.mjs tests/sessions.smoke.test.mjs tests/sandbox-payments.smoke.test.mjs tests/lab-wifi-accounting.smoke.test.mjs tests/radius-accounting-preview.smoke.test.mjs
+          node scripts/reconcile-sandbox-test-ledger.mjs
+
+  browser-e2e:
+    name: Browser E2E — desktop and Android viewport
+    # Playwright 1.56 supports Ubuntu 24.04; latest runner now defaults to 26.04.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      NEXT_PUBLIC_DEMO_MODE: 'true'
+      # Browser UAT is strictly an account-less / provider-less web demo.
+      SMTP_ENABLED: 'no'
+      PAYMENT_SANDBOX_ENABLED: 'no'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Install Chromium on CI only (no VPS browser dependency)
+        run: npx playwright install --with-deps chromium
+      - name: Compile isolated demo standalone server
+        run: npm run build
+      - name: Test real browser checkout, captive portal, PWA and mobile layouts
+        run: npm run test:browser
+      - name: Keep failure traces for debugging
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lightworld-connect-browser-regressions-${{ github.sha }}
+          path: |
+            test-results/browser
+            playwright-report
+          if-no-files-found: ignore
+          retention-days: 5
+
+  github-development-prerelease:
+    name: Publish GitHub development-only prerelease
+    needs: [quality, auth-integration, browser-e2e]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout exact versioned source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate semver candidate tag and version
+        run: node ops/validate-release-tag.mjs
+      - name: Retrieve tested GitHub build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: lightworld-connect-development-only-${{ github.sha }}
+          path: dist/ci-artifacts
+      - name: Verify signed-off development-only artifact format
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          archives=(dist/ci-artifacts/*.tar.gz)
+          [[ "${#archives[@]}" -eq 1 ]] || { echo "Expected one development archive"; exit 1; }
+          node ops/ci-artifact.mjs verify "${archives[0]}" "$GITHUB_SHA"
+          (cd dist/ci-artifacts && sha256sum --check *.sha256)
+      - name: Publish immutable development candidate to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "$GITHUB_REF_NAME" \
+            dist/ci-artifacts/*.tar.gz \
+            dist/ci-artifacts/*.tar.gz.sha256 \
+            dist/ci-artifacts/*.tar.gz.manifest.json \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --prerelease \
+            --title "Lightworld Connect $GITHUB_REF_NAME — development only" \
+            --notes-file ops/GITHUB_RELEASE_NOTES.md

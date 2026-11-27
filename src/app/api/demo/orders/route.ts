@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { getPlan, formatPesewas, hotspots } from '@/lib/catalog';
 import { validateDemoOrder, calculateTotalPesewas } from '@/lib/policy';
+import { enforceSameOrigin, readLimitedJson } from '@/lib/http-security';
+import { InputError } from '@/lib/auth-policy';
 
 export async function POST(request: Request) {
   // Demo endpoints must fail closed in real environments.
@@ -9,7 +11,8 @@ export async function POST(request: Request) {
   }
 
   try {
-    const input = validateDemoOrder(await request.json());
+    enforceSameOrigin(request);
+    const input = validateDemoOrder(await readLimitedJson(request));
     const plan = getPlan(input.planId)!;
     if (input.hotspotId && !hotspots.some((site) => site.id === input.hotspotId)) {
       return NextResponse.json({ error: 'Unknown demonstration hotspot.' }, { status: 422 });
@@ -30,6 +33,8 @@ export async function POST(request: Request) {
       reference: 'DEMO-NOT-A-TRANSACTION',
     }, { status: 200, headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : 'Invalid input' }, { status: 400 });
+    return NextResponse.json({
+      error: error instanceof Error ? error.message : 'Invalid input',
+    }, { status: error instanceof InputError ? error.status : 400, headers: { 'Cache-Control': 'no-store' } });
   }
 }

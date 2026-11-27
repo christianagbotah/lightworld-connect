@@ -21,19 +21,20 @@ export default function AdminPage() {
           <span className="brand-mark"><Signal size={19}/></span><span>Lightworld <span>Connect</span></span>
         </Link>
         <div className="kicker" style={{ padding: '0 12px' }}>Operations</div>
-        <Link className="active" href="/admin"><LayoutDashboard size={17}/> Overview</Link>
+        <Link className="active" href="/admin"><LayoutDashboard size={17}/> Public demo overview</Link>
+        <Link href="/console"><ShieldCheck size={17}/> Secure operations console</Link>
         <Link href="/admin#hotspots"><Router size={17}/> Hotspots</Link>
         <Link href="/admin#providers"><RadioTower size={17}/> Providers</Link>
         <Link href="/admin#catalog"><Box size={17}/> Bundle catalogue</Link>
         <Link href="/"><ArrowLeft size={17}/> Customer storefront</Link>
         <div style={{ borderTop: '1px solid #293c4c', paddingTop: 20, marginTop: 25 }}>
-          <div className="portal-demo" style={{ lineHeight: 1.8 }}>Demo operations dashboard. No authentication is connected; do not use for production administration.</div>
+          <div className="portal-demo" style={{ lineHeight: 1.8 }}>This is a PUBLIC DEMO, not the secure operations console. No actual administration, payment or network control occurs here.</div>
         </div>
       </aside>
       <main className="admin-main">
         <div style={{ display: 'flex', alignItems: 'start', justifyContent: 'space-between', flexWrap: 'wrap', gap: 20 }}>
           <div><div className="kicker">Network operations centre</div><h1 className="admin-title">Your platform, at a glance.</h1><p className="admin-muted">A functional development shell for telecom provisioning and cloud hotspot operations.</p></div>
-          <Link href="/" className="btn btn-outline">View storefront <ChevronRight size={17}/></Link>
+          <Link href="/console" className="btn btn-outline"><ShieldCheck size={16}/> Secure operations <ChevronRight size={17}/></Link>
         </div>
         <div className="admin-footnote"><AlertTriangle size={16} style={{ display: 'inline', verticalAlign: 'middle', marginRight: 8 }}/> Demo mode: zero real customers, providers, purchases, network gateways or active subscriptions.</div>
         <section className="stat-grid" aria-label="Current operations metrics">

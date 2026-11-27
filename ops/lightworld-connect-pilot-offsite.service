@@ -1,0 +1,30 @@
+[Unit]
+Description=Lightworld Connect pilot encrypted offsite backup and remote restore verification
+Documentation=https://github.com/christianagbotah/lightworld-connect
+After=network-online.target lightworld-connect-pilot-postgresql.service
+Wants=network-online.target
+Requires=lightworld-connect-pilot-postgresql.service
+ConditionPathExists=/etc/lightworld-connect/pilot-offsite.env
+ConditionPathExists=/etc/lightworld-connect/pilot-offsite-recovery-ack
+ConditionPathExists=/var/lib/pgsql/lightworld-connect-pilot/PG_VERSION
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+ExecStart=/usr/bin/node /home/lightworld/webapps/lightworld-connect/ops/pilot-offsite.mjs sync
+TimeoutStartSec=15min
+MemoryHigh=250M
+MemoryMax=450M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=read-only
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+UMask=0077
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=lightworld-connect-offsite

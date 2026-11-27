@@ -10,3 +10,11 @@ dist/
 *.tsbuildinfo
 coverage/
 .DS_Store
+
+android/.gradle/
+android/**/build/
+android/local.properties
+android/app/src/main/assets/catalog.json
+android-artifact/
+*.jks
+*.keystore

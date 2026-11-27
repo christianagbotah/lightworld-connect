@@ -1,0 +1,18 @@
+.install-preview-trigger { min-height:45px; }
+.install-preview-installed { display:inline-flex; gap:8px; align-items:center; color:#a8f5dc; font-size:12px; font-weight:700; }
+.install-preview-backdrop { position:fixed; inset:0; z-index:110; display:grid; place-items:center; background:#020a15d9; backdrop-filter:blur(8px); padding: max(18px,env(safe-area-inset-top)) 16px max(18px,env(safe-area-inset-bottom)); }
+.install-preview-dialog { width:min(440px,100%); max-height:calc(100dvh - 50px); overflow-y:auto; background:linear-gradient(160deg,#133548,#0b1d2c); border:1px solid #416b77; border-radius:23px; box-shadow:0 32px 100px #000b; padding:28px; }
+.install-preview-heading { display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:18px; }
+.install-preview-icon { display:grid; place-items:center; background:linear-gradient(140deg,#69f0da,#65baff); color:#071c29; width:56px; height:56px; border-radius:18px; }
+.install-preview-close { display:grid; place-items:center; width:39px; height:39px; color:#c6e0eb; border:1px solid #416278; border-radius:11px; background:#203b4b; cursor:pointer; }
+.install-preview-overline { font-size:10px; font-weight:850; letter-spacing:.11em; color:#73eedc; margin-bottom:10px; }
+.install-preview-dialog h2 { font-size:clamp(24px,5vw,31px); line-height:1.12; letter-spacing:-.045em; margin-bottom:12px; }
+.install-preview-description { color:#b1cbd8; font-size:13px; line-height:1.7; }
+.install-preview-steps { margin-top:20px; border:1px solid #3e6571; border-radius:13px; padding:16px; background:#0c2330; }
+.install-preview-steps p { color:#c6e1e9; font-size:13px; line-height:1.75; margin:0; }
+.install-preview-steps strong { color:#aaf9e7; }
+.install-preview-caution { display:flex; align-items:flex-start; gap:10px; margin:20px 0; color:#b1d3d9; font-size:12px; line-height:1.7; }
+.install-preview-caution svg { flex:0 0 auto; color:#80f4dc; margin-top:2px; }
+.install-preview-done { width:100%; }
+@media (max-width:520px) { .install-preview-dialog { padding:24px 20px; } .install-preview-trigger { width:100%; } }
+@media (prefers-reduced-motion:reduce) { .install-preview-dialog * { transition:none !important; } }

@@ -1,0 +1,31 @@
+name: Isolated FreeRADIUS interoperability lab
+on:
+  push:
+    branches: [main, feat/identity-postgres-foundation]
+    paths: ['ops/radius-lab/**', '.github/workflows/radius-lab.yml']
+  pull_request:
+    branches: [main, feat/identity-postgres-foundation]
+    paths: ['ops/radius-lab/**', '.github/workflows/radius-lab.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  radius:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build disposable FreeRADIUS lab image
+        run: docker build --pull -t lwc-radius-ci ops/radius-lab
+      - name: Exercise real RADIUS server on isolated loopback
+        run: |
+          set -euo pipefail
+          docker image inspect lwc-radius-ci --format 'Image entrypoint: {{json .Config.Entrypoint}}'
+          cid=$(docker create --network none --cap-drop ALL --cap-add SETUID --cap-add SETGID --cap-add CHOWN --cap-add DAC_OVERRIDE --security-opt no-new-privileges --memory 512m --pids-limit 128 --entrypoint /bin/bash lwc-radius-ci -c 'echo "RADIUS lab entrypoint reached"; exec /bin/bash /usr/local/bin/lwc-radius-lab')
+          trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
+          docker inspect "$cid" --format 'Network: {{.HostConfig.NetworkMode}}'
+          if ! timeout --kill-after=10s 90s docker start -a "$cid"; then
+            docker inspect "$cid" --format 'State: {{json .State}}'
+            exit 1
+          fi
+          test "$(docker inspect "$cid" --format '{{.State.ExitCode}}')" = 0
