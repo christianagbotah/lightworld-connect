@@ -14,7 +14,7 @@ const fields=[
 ] as const;
 type Key=typeof fields[number][0];
 const money=(v:string|number)=>'₵'+(Number(v)/100).toLocaleString('en-GH',{minimumFractionDigits:2,maximumFractionDigits:2});
-export default function VoucherDraftsPanel({organizationId,canCreate}:{organizationId:string;canCreate:boolean}){
+export default function VoucherDraftsPanel({organizationId,actorId,canCreate}:{organizationId:string;actorId:string;canCreate:boolean}){
  const [values,setValues]=useState<Record<Key,string>>({quantity:'50',unitPricePesewas:'500',allowanceMiB:'1024',validityMinutes:'1440',commissionBps:'1250'});
  const [drafts,setDrafts]=useState<Draft[]>([]);
  const [loading,setLoading]=useState(true);
@@ -79,7 +79,7 @@ export default function VoucherDraftsPanel({organizationId,canCreate}:{organizat
     <p>Gross {money(d.grossPesewas)} · Commission {money(d.commissionPesewas)} · Net {money(d.netPesewas)}</p>
     <small>{new Date(d.createdAt).toLocaleString()}</small>
     <VoucherReviewPanel organizationId={organizationId} draftId={d.id}/>
-    <VoucherStockPanel organizationId={organizationId} draftId={d.id} canManage={canCreate}/>
+    <VoucherStockPanel actorId={actorId} organizationId={organizationId} draftId={d.id} canManage={canCreate}/>
    </article>)}
   </div>
   {canCreate?<form className="console-pilot-form" onSubmit={submit}>
