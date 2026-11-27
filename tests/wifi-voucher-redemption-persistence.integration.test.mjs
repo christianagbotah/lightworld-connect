@@ -69,7 +69,55 @@ test('fixture redemption is single-use, tenant-scoped, server-clock enforced and
   assert.equal((await db.query("SELECT count(*)::int AS n FROM audit_events WHERE entity_id=$1 AND action='console.voucher.fixture.redemption'",[valid])).rows[0].n,1);
   await reject('UPDATE wifi_voucher_redemption_fixtures SET expires_at=now() WHERE id=$1',[valid],'23514');
   await reject('DELETE FROM wifi_voucher_fixture_receipts WHERE fixture_id=$1',[valid],'23514');
+
+  const usage='SELECT * FROM public.lwc_record_fixture_usage($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)';
+  const quota='SELECT * FROM public.lwc_get_fixture_quota($1,$2,$3)';
+  const receipt=first.receipt_id,sessionA=randomUUID(),sessionB=randomUUID(),sessionC=randomUUID();
+  const event=(session,sequence,kind,input='0',output='0',request=randomUUID())=>[token,org,receipt,session,nas,request,sequence,kind,input,output];
+  const startA=event(sessionA,0,'start');
+  await db.query('SET LOCAL ROLE '+role);
+  await reject(usage,startA,'42501');
+  await reject(quota,[token,org,receipt],'42501');
+  await db.query('RESET ROLE');
+  await db.query('GRANT EXECUTE ON FUNCTION public.lwc_record_fixture_usage(text,uuid,uuid,uuid,uuid,uuid,integer,text,bigint,bigint),public.lwc_get_fixture_quota(text,uuid,uuid) TO '+role);
+  await db.query('SET LOCAL ROLE '+role);
+  for(const table of ['wifi_voucher_fixture_usage_sessions','wifi_voucher_fixture_usage_events'])await reject('SELECT * FROM '+table,[],'42501');
+  await reject('SELECT * FROM public.lwc_fixture_usage_totals($1,$2)',[org,receipt],'42501');
+  await reject(usage,[viewerToken,...startA.slice(1)],'42501');
+  await reject(usage,[...startA.slice(0,4),randomUUID(),...startA.slice(5)],'42501');
+  await reject(quota,[token,other,receipt],'42501');
+  assert.equal((await db.query(usage,startA)).rows[0].outcome,'applied_fixture');
+  assert.equal((await db.query(usage,startA)).rows[0].outcome,'replayed_fixture');
+  await reject(usage,[...startA.slice(0,3),randomUUID(),...startA.slice(4)],'23505');
+  assert.equal((await db.query(usage,event(sessionA,1,'stop','400000000','100000000'))).rows[0].outcome,'applied_fixture');
+  assert.equal((await db.query(usage,event(sessionA,2,'interim','400000001','100000000'))).rows[0].outcome,'review_fixture');
+  assert.equal((await db.query(usage,event(sessionB,0,'start'))).rows[0].outcome,'applied_fixture');
+  assert.equal((await db.query(usage,event(sessionC,0,'start'))).rows[0].outcome,'applied_fixture');
+  const interim=event(sessionB,1,'interim','300000000','273741824');
+  assert.equal((await db.query(usage,interim)).rows[0].outcome,'applied_fixture');
+  assert.equal((await db.query(usage,interim)).rows[0].outcome,'replayed_fixture');
+  assert.equal((await db.query(usage,event(sessionB,2,'interim','299999999','273741824'))).rows[0].outcome,'review_fixture');
+  const exhausted=(await db.query(quota,[viewerToken,org,receipt])).rows[0];
+  assert.equal(exhausted.quota_bytes,'1073741824');assert.equal(exhausted.used_bytes,'1073741824');assert.equal(exhausted.remaining_bytes,'0');
+  assert.equal(exhausted.exhausted,true);assert.deepEqual(exhausted.review_disconnect_session_ids.sort(),[sessionB,sessionC].sort());
+  assert.equal((await db.query(usage,event(randomUUID(),0,'start'))).rows[0].outcome,'denied_fixture');
+  assert.equal((await db.query(usage,event(sessionB,2,'stop','9223372036854775807','9223372036854775807'))).rows[0].outcome,'applied_fixture');
+  const over=(await db.query(quota,[token,org,receipt])).rows[0];
+  assert.equal(over.used_bytes,'18446744074209551614');
+  assert.equal(over.overage_bytes,'18446744073135809790');
+  for(const flag of ['network_activated','quota_enforced','billed'])assert.equal(over[flag],false);
+  await db.query('RESET ROLE');
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM wifi_voucher_fixture_usage_events WHERE receipt_id=$1',[receipt])).rows[0].n,6);
+  await reject('DELETE FROM wifi_voucher_fixture_usage_events WHERE receipt_id=$1',[receipt],'23514');
+  await reject('UPDATE wifi_voucher_fixture_usage_sessions SET fixture_nas_id=$2 WHERE id=$1',[sessionA,randomUUID()],'23514');
   await db.query('INSERT INTO wifi_voucher_fixture_revocations(organization_id,fixture_id) VALUES($1,$2)',[org,valid]);
+  await db.query('SET LOCAL ROLE '+role);
+  const revokedQuota=(await db.query(quota,[token,org,receipt])).rows[0];
+  assert.equal(revokedQuota.revoked,true);
+  assert.deepEqual(revokedQuota.review_disconnect_session_ids,[sessionC]);
+  assert.equal((await db.query(usage,event(sessionC,1,'stop','1','1'))).rows[0].outcome,'applied_fixture');
+  await db.query('RESET ROLE');
+
   await db.query('SET LOCAL ROLE '+role);
   await denied(input);
   await db.query('RESET ROLE');
@@ -102,15 +150,16 @@ test('competing database connections cannot create two fixture receipts',{skip:!
    await setup.query("INSERT INTO wifi_voucher_redemption_fixtures(id,organization_id,fixture_site_id,fixture_nas_id,allowance_mib,issued_at,expires_at,simulated_payment_verified,simulated_site_approved,simulated_nas_approved,simulated_agent_registered) VALUES($1,$2,$3,$4,1024,clock_timestamp()-interval '1 minute',clock_timestamp()+interval '1 hour',true,true,true,true)",[id,org,site,nas]);
   await setup.query('CREATE ROLE '+role+' NOLOGIN NOBYPASSRLS');
   await setup.query('GRANT EXECUTE ON FUNCTION public.lwc_rehearse_fixture_redemption(text,uuid,uuid,uuid,uuid,uuid,uuid,integer) TO '+role);
+  await setup.query('GRANT EXECUTE ON FUNCTION public.lwc_record_fixture_usage(text,uuid,uuid,uuid,uuid,uuid,integer,text,bigint,bigint),public.lwc_get_fixture_quota(text,uuid,uuid) TO '+role);
   await setup.query('COMMIT');roleCreated=true;
  }catch(e){await setup.query('ROLLBACK');throw e;}
  finally{setup.release();if(!roleCreated)await pool.end();}
- async function run(input){
+ async function run(input,query=sql){
   const db=await pool.connect();
   try{
    await db.query('BEGIN');
    await db.query('SET LOCAL ROLE '+role);
-   const result=(await db.query(sql,input)).rows[0];
+   const result=(await db.query(query,input)).rows[0];
    await db.query('COMMIT');
    return result;
   }catch(e){await db.query('ROLLBACK');throw e;}
@@ -124,11 +173,27 @@ test('competing database connections cannot create two fixture receipts',{skip:!
   assert.deepEqual(identical.map(r=>r.outcome).sort(),['eligible_fixture','replayed_fixture']);
   assert.equal(identical[0].receipt_id,identical[1].receipt_id);
   for(const r of [...distinct,...identical])for(const flag of ['payment_verified','entitlement_created','network_activated'])assert.equal(r[flag],false);
+  const receipt=identical[0].receipt_id,session=randomUUID(),otherSession=randomUUID();
+  const usage='SELECT * FROM public.lwc_record_fixture_usage($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)';
+  const quota='SELECT * FROM public.lwc_get_fixture_quota($1,$2,$3)';
+  const event=(id,sequence,kind,input='0',output='0',request=randomUUID())=>[token,org,receipt,id,nas,request,sequence,kind,input,output];
+  const start=event(session,0,'start');
+  const starts=await Promise.all([run(start,usage),run(start,usage)]);
+  assert.deepEqual(starts.map(r=>r.outcome).sort(),['applied_fixture','replayed_fixture']);
+  assert.equal(starts[0].event_id,starts[1].event_id);
+  const competing=await Promise.all([run(event(session,1,'interim','1073741824'),usage),run(event(session,1,'interim','1073741824'),usage)]);
+  assert.deepEqual(competing.map(r=>r.outcome).sort(),['applied_fixture','review_fixture']);
+  const denied=await run(event(otherSession,0,'start'),usage);
+  assert.equal(denied.outcome,'denied_fixture');
+  const totals=await run([token,org,receipt],quota);
+  assert.equal(totals.used_bytes,'1073741824');assert.equal(totals.remaining_bytes,'0');
+  assert.deepEqual(totals.review_disconnect_session_ids,[session]);
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM wifi_voucher_fixture_usage_events WHERE receipt_id=$1',[receipt])).rows[0].n,2);
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM wifi_voucher_fixture_receipts WHERE organization_id=$1',[org])).rows[0].n,2);
   assert.equal((await pool.query("SELECT count(*)::int AS n FROM audit_events WHERE organization_id=$1 AND action='console.voucher.fixture.redemption'",[org])).rows[0].n,2);
  }finally{
   // Immutable synthetic rows remain only in the disposable CI database.
-  try{if(roleCreated){await pool.query('REVOKE EXECUTE ON FUNCTION public.lwc_rehearse_fixture_redemption(text,uuid,uuid,uuid,uuid,uuid,uuid,integer) FROM '+role);await pool.query('DROP ROLE '+role);}}
+  try{if(roleCreated){await pool.query('REVOKE EXECUTE ON FUNCTION public.lwc_rehearse_fixture_redemption(text,uuid,uuid,uuid,uuid,uuid,uuid,integer) FROM '+role);await pool.query('REVOKE EXECUTE ON FUNCTION public.lwc_record_fixture_usage(text,uuid,uuid,uuid,uuid,uuid,integer,text,bigint,bigint),public.lwc_get_fixture_quota(text,uuid,uuid) FROM '+role);await pool.query('DROP ROLE '+role);}}
   finally{await pool.end();}
  }
 });
